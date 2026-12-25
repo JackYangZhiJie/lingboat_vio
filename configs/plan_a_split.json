@@ -1,0 +1,555 @@
+{
+  "name": "plan_a_v1",
+  "tartanground_repo": "theairlabcmu/TartanGround",
+  "frames_per_shard": 600,
+  "tartanground": [
+    {
+      "rel": "AbandonedCable/Data_diff/P1000",
+      "seq": "tg_abandonedcable_data_diff_p1000",
+      "shards": [
+        "tg_abandonedcable_data_diff_p1000_p1.npz",
+        "tg_abandonedcable_data_diff_p1000_p2.npz"
+      ]
+    },
+    {
+      "rel": "AbandonedCable/Data_diff/P1001",
+      "seq": "tg_abandonedcable_data_diff_p1001",
+      "shards": [
+        "tg_abandonedcable_data_diff_p1001_p1.npz",
+        "tg_abandonedcable_data_diff_p1001_p2.npz"
+      ]
+    },
+    {
+      "rel": "AbandonedFactory/Data_omni/P0000",
+      "seq": "tg_abandonedfactory_data_omni_p0000",
+      "shards": [
+        "tg_abandonedfactory_data_omni_p0000_p1.npz",
+        "tg_abandonedfactory_data_omni_p0000_p2.npz"
+      ]
+    },
+    {
+      "rel": "AbandonedFactory/Data_omni/P0001",
+      "seq": "tg_abandonedfactory_data_omni_p0001",
+      "shards": [
+        "tg_abandonedfactory_data_omni_p0001_p1.npz",
+        "tg_abandonedfactory_data_omni_p0001_p2.npz",
+        "tg_abandonedfactory_data_omni_p0001_p3.npz"
+      ]
+    },
+    {
+      "rel": "AbandonedFactory2/Data_diff/P1000",
+      "seq": "tg_abandonedfactory2_data_diff_p1000",
+      "shards": [
+        "tg_abandonedfactory2_data_diff_p1000_p1.npz",
+        "tg_abandonedfactory2_data_diff_p1000_p2.npz"
+      ]
+    },
+    {
+      "rel": "AbandonedFactory2/Data_diff/P1001",
+      "seq": "tg_abandonedfactory2_data_diff_p1001",
+      "shards": [
+        "tg_abandonedfactory2_data_diff_p1001_p1.npz",
+        "tg_abandonedfactory2_data_diff_p1001_p2.npz"
+      ]
+    },
+    {
+      "rel": "AbandonedSchool/Data_diff/P1000",
+      "seq": "tg_abandonedschool_data_diff_p1000",
+      "shards": [
+        "tg_abandonedschool_data_diff_p1000_p1.npz",
+        "tg_abandonedschool_data_diff_p1000_p2.npz",
+        "tg_abandonedschool_data_diff_p1000_p3.npz",
+        "tg_abandonedschool_data_diff_p1000_p4.npz",
+        "tg_abandonedschool_data_diff_p1000_p5.npz"
+      ]
+    },
+    {
+      "rel": "AbandonedSchool/Data_diff/P1001",
+      "seq": "tg_abandonedschool_data_diff_p1001",
+      "shards": [
+        "tg_abandonedschool_data_diff_p1001_p1.npz",
+        "tg_abandonedschool_data_diff_p1001_p2.npz",
+        "tg_abandonedschool_data_diff_p1001_p3.npz"
+      ]
+    },
+    {
+      "rel": "AmusementPark/Data_omni/P0000",
+      "seq": "tg_amusementpark_data_omni_p0000",
+      "shards": [
+        "tg_amusementpark_data_omni_p0000_p1.npz",
+        "tg_amusementpark_data_omni_p0000_p2.npz",
+        "tg_amusementpark_data_omni_p0000_p3.npz"
+      ]
+    },
+    {
+      "rel": "AmusementPark/Data_omni/P0001",
+      "seq": "tg_amusementpark_data_omni_p0001",
+      "shards": [
+        "tg_amusementpark_data_omni_p0001_p1.npz",
+        "tg_amusementpark_data_omni_p0001_p2.npz",
+        "tg_amusementpark_data_omni_p0001_p3.npz",
+        "tg_amusementpark_data_omni_p0001_p4.npz"
+      ]
+    },
+    {
+      "rel": "AncientTowns/Data_omni/P0000",
+      "seq": "tg_ancienttowns_data_omni_p0000",
+      "shards": [
+        "tg_ancienttowns_data_omni_p0000_p1.npz",
+        "tg_ancienttowns_data_omni_p0000_p2.npz"
+      ]
+    },
+    {
+      "rel": "AncientTowns/Data_omni/P0001",
+      "seq": "tg_ancienttowns_data_omni_p0001",
+      "shards": [
+        "tg_ancienttowns_data_omni_p0001.npz"
+      ]
+    },
+    {
+      "rel": "Antiquity3D/Data_diff/P1000",
+      "seq": "tg_antiquity3d_data_diff_p1000",
+      "shards": [
+        "tg_antiquity3d_data_diff_p1000_p1.npz",
+        "tg_antiquity3d_data_diff_p1000_p2.npz",
+        "tg_antiquity3d_data_diff_p1000_p3.npz",
+        "tg_antiquity3d_data_diff_p1000_p4.npz",
+        "tg_antiquity3d_data_diff_p1000_p5.npz"
+      ]
+    },
+    {
+      "rel": "Antiquity3D/Data_diff/P1001",
+      "seq": "tg_antiquity3d_data_diff_p1001",
+      "shards": [
+        "tg_antiquity3d_data_diff_p1001_p1.npz",
+        "tg_antiquity3d_data_diff_p1001_p2.npz",
+        "tg_antiquity3d_data_diff_p1001_p3.npz",
+        "tg_antiquity3d_data_diff_p1001_p4.npz"
+      ]
+    },
+    {
+      "rel": "BrushifyMoon/Data_omni/P0000",
+      "seq": "tg_brushifymoon_data_omni_p0000",
+      "shards": [
+        "tg_brushifymoon_data_omni_p0000_p1.npz",
+        "tg_brushifymoon_data_omni_p0000_p2.npz",
+        "tg_brushifymoon_data_omni_p0000_p3.npz",
+        "tg_brushifymoon_data_omni_p0000_p4.npz",
+        "tg_brushifymoon_data_omni_p0000_p5.npz",
+        "tg_brushifymoon_data_omni_p0000_p6.npz",
+        "tg_brushifymoon_data_omni_p0000_p7.npz"
+      ]
+    },
+    {
+      "rel": "BrushifyMoon/Data_omni/P0001",
+      "seq": "tg_brushifymoon_data_omni_p0001",
+      "shards": [
+        "tg_brushifymoon_data_omni_p0001_p1.npz",
+        "tg_brushifymoon_data_omni_p0001_p2.npz",
+        "tg_brushifymoon_data_omni_p0001_p3.npz",
+        "tg_brushifymoon_data_omni_p0001_p4.npz",
+        "tg_brushifymoon_data_omni_p0001_p5.npz"
+      ]
+    },
+    {
+      "rel": "CarWelding/Data_diff/P1000",
+      "seq": "tg_carwelding_data_diff_p1000",
+      "shards": [
+        "tg_carwelding_data_diff_p1000_p1.npz",
+        "tg_carwelding_data_diff_p1000_p2.npz"
+      ]
+    },
+    {
+      "rel": "CarWelding/Data_diff/P1001",
+      "seq": "tg_carwelding_data_diff_p1001",
+      "shards": [
+        "tg_carwelding_data_diff_p1001_p1.npz",
+        "tg_carwelding_data_diff_p1001_p2.npz"
+      ]
+    },
+    {
+      "rel": "CastleFortress/Data_diff/P1000",
+      "seq": "tg_castlefortress_data_diff_p1000",
+      "shards": [
+        "tg_castlefortress_data_diff_p1000_p1.npz",
+        "tg_castlefortress_data_diff_p1000_p2.npz",
+        "tg_castlefortress_data_diff_p1000_p3.npz",
+        "tg_castlefortress_data_diff_p1000_p4.npz",
+        "tg_castlefortress_data_diff_p1000_p5.npz",
+        "tg_castlefortress_data_diff_p1000_p6.npz"
+      ]
+    },
+    {
+      "rel": "CastleFortress/Data_diff/P1001",
+      "seq": "tg_castlefortress_data_diff_p1001",
+      "shards": [
+        "tg_castlefortress_data_diff_p1001_p1.npz",
+        "tg_castlefortress_data_diff_p1001_p2.npz",
+        "tg_castlefortress_data_diff_p1001_p3.npz",
+        "tg_castlefortress_data_diff_p1001_p4.npz",
+        "tg_castlefortress_data_diff_p1001_p5.npz"
+      ]
+    },
+    {
+      "rel": "CoalMine/Data_diff/P1000",
+      "seq": "tg_coalmine_data_diff_p1000",
+      "shards": [
+        "tg_coalmine_data_diff_p1000_p1.npz",
+        "tg_coalmine_data_diff_p1000_p2.npz"
+      ]
+    },
+    {
+      "rel": "CoalMine/Data_diff/P1001",
+      "seq": "tg_coalmine_data_diff_p1001",
+      "shards": [
+        "tg_coalmine_data_diff_p1001_p1.npz",
+        "tg_coalmine_data_diff_p1001_p2.npz",
+        "tg_coalmine_data_diff_p1001_p3.npz"
+      ]
+    },
+    {
+      "rel": "ConstructionSite/Data_diff/P1000",
+      "seq": "tg_constructionsite_data_diff_p1000",
+      "shards": [
+        "tg_constructionsite_data_diff_p1000_p1.npz",
+        "tg_constructionsite_data_diff_p1000_p2.npz",
+        "tg_constructionsite_data_diff_p1000_p3.npz",
+        "tg_constructionsite_data_diff_p1000_p4.npz",
+        "tg_constructionsite_data_diff_p1000_p5.npz"
+      ]
+    },
+    {
+      "rel": "ConstructionSite/Data_diff/P1001",
+      "seq": "tg_constructionsite_data_diff_p1001",
+      "shards": [
+        "tg_constructionsite_data_diff_p1001_p1.npz",
+        "tg_constructionsite_data_diff_p1001_p2.npz",
+        "tg_constructionsite_data_diff_p1001_p3.npz",
+        "tg_constructionsite_data_diff_p1001_p4.npz"
+      ]
+    },
+    {
+      "rel": "CyberPunkDowntown/Data_diff/P1000",
+      "seq": "tg_cyberpunkdowntown_data_diff_p1000",
+      "shards": [
+        "tg_cyberpunkdowntown_data_diff_p1000_p1.npz",
+        "tg_cyberpunkdowntown_data_diff_p1000_p2.npz",
+        "tg_cyberpunkdowntown_data_diff_p1000_p3.npz"
+      ]
+    },
+    {
+      "rel": "CyberPunkDowntown/Data_diff/P1001",
+      "seq": "tg_cyberpunkdowntown_data_diff_p1001",
+      "shards": [
+        "tg_cyberpunkdowntown_data_diff_p1001_p1.npz",
+        "tg_cyberpunkdowntown_data_diff_p1001_p2.npz",
+        "tg_cyberpunkdowntown_data_diff_p1001_p3.npz",
+        "tg_cyberpunkdowntown_data_diff_p1001_p4.npz"
+      ]
+    },
+    {
+      "rel": "DesertGasStation/Data_omni/P0000",
+      "seq": "tg_desertgasstation_data_omni_p0000",
+      "shards": [
+        "tg_desertgasstation_data_omni_p0000_p1.npz",
+        "tg_desertgasstation_data_omni_p0000_p2.npz",
+        "tg_desertgasstation_data_omni_p0000_p3.npz"
+      ]
+    },
+    {
+      "rel": "DesertGasStation/Data_omni/P0001",
+      "seq": "tg_desertgasstation_data_omni_p0001",
+      "shards": [
+        "tg_desertgasstation_data_omni_p0001_p1.npz",
+        "tg_desertgasstation_data_omni_p0001_p2.npz"
+      ]
+    },
+    {
+      "rel": "Downtown/Data_anymal/P2000",
+      "seq": "tg_downtown_data_anymal_p2000",
+      "shards": [
+        "tg_downtown_data_anymal_p2000_p1.npz",
+        "tg_downtown_data_anymal_p2000_p2.npz",
+        "tg_downtown_data_anymal_p2000_p3.npz"
+      ]
+    },
+    {
+      "rel": "Downtown/Data_anymal/P2001",
+      "seq": "tg_downtown_data_anymal_p2001",
+      "shards": [
+        "tg_downtown_data_anymal_p2001_p1.npz",
+        "tg_downtown_data_anymal_p2001_p2.npz",
+        "tg_downtown_data_anymal_p2001_p3.npz"
+      ]
+    },
+    {
+      "rel": "EndofTheWorld/Data_omni/P0000",
+      "seq": "tg_endoftheworld_data_omni_p0000",
+      "shards": [
+        "tg_endoftheworld_data_omni_p0000_p1.npz",
+        "tg_endoftheworld_data_omni_p0000_p2.npz",
+        "tg_endoftheworld_data_omni_p0000_p3.npz"
+      ]
+    },
+    {
+      "rel": "EndofTheWorld/Data_omni/P0001",
+      "seq": "tg_endoftheworld_data_omni_p0001",
+      "shards": [
+        "tg_endoftheworld_data_omni_p0001_p1.npz",
+        "tg_endoftheworld_data_omni_p0001_p2.npz",
+        "tg_endoftheworld_data_omni_p0001_p3.npz"
+      ]
+    },
+    {
+      "rel": "FactoryWeather/Data_omni/P0000",
+      "seq": "tg_factoryweather_data_omni_p0000",
+      "shards": [
+        "tg_factoryweather_data_omni_p0000_p1.npz",
+        "tg_factoryweather_data_omni_p0000_p2.npz",
+        "tg_factoryweather_data_omni_p0000_p3.npz",
+        "tg_factoryweather_data_omni_p0000_p4.npz",
+        "tg_factoryweather_data_omni_p0000_p5.npz",
+        "tg_factoryweather_data_omni_p0000_p6.npz"
+      ]
+    },
+    {
+      "rel": "FactoryWeather/Data_omni/P0001",
+      "seq": "tg_factoryweather_data_omni_p0001",
+      "shards": [
+        "tg_factoryweather_data_omni_p0001_p1.npz",
+        "tg_factoryweather_data_omni_p0001_p2.npz",
+        "tg_factoryweather_data_omni_p0001_p3.npz",
+        "tg_factoryweather_data_omni_p0001_p4.npz"
+      ]
+    },
+    {
+      "rel": "Fantasy/Data_diff/P1000",
+      "seq": "tg_fantasy_data_diff_p1000",
+      "shards": [
+        "tg_fantasy_data_diff_p1000_p1.npz",
+        "tg_fantasy_data_diff_p1000_p2.npz",
+        "tg_fantasy_data_diff_p1000_p3.npz"
+      ]
+    },
+    {
+      "rel": "Fantasy/Data_diff/P1001",
+      "seq": "tg_fantasy_data_diff_p1001",
+      "shards": [
+        "tg_fantasy_data_diff_p1001_p1.npz",
+        "tg_fantasy_data_diff_p1001_p2.npz",
+        "tg_fantasy_data_diff_p1001_p3.npz"
+      ]
+    },
+    {
+      "rel": "ForestEnv/Data_anymal/P2000",
+      "seq": "tg_forestenv_data_anymal_p2000",
+      "shards": [
+        "tg_forestenv_data_anymal_p2000_p1.npz",
+        "tg_forestenv_data_anymal_p2000_p2.npz",
+        "tg_forestenv_data_anymal_p2000_p3.npz"
+      ]
+    },
+    {
+      "rel": "ForestEnv/Data_anymal/P2001",
+      "seq": "tg_forestenv_data_anymal_p2001",
+      "shards": [
+        "tg_forestenv_data_anymal_p2001_p1.npz",
+        "tg_forestenv_data_anymal_p2001_p2.npz",
+        "tg_forestenv_data_anymal_p2001_p3.npz"
+      ]
+    },
+    {
+      "rel": "Gascola/Data_anymal/P2000",
+      "seq": "tg_gascola_data_anymal_p2000",
+      "shards": [
+        "tg_gascola_data_anymal_p2000_p1.npz",
+        "tg_gascola_data_anymal_p2000_p2.npz",
+        "tg_gascola_data_anymal_p2000_p3.npz"
+      ]
+    },
+    {
+      "rel": "Gascola/Data_anymal/P2001",
+      "seq": "tg_gascola_data_anymal_p2001",
+      "shards": [
+        "tg_gascola_data_anymal_p2001_p1.npz",
+        "tg_gascola_data_anymal_p2001_p2.npz",
+        "tg_gascola_data_anymal_p2001_p3.npz"
+      ]
+    }
+  ],
+  "tum": [
+    {
+      "name": "freiburg1_desk",
+      "folder": "rgbd_dataset_freiburg1_desk",
+      "url": "https://cvg.cit.tum.de/rgbd/dataset/freiburg1/rgbd_dataset_freiburg1_desk.tgz",
+      "shards": [
+        "tum_desk.npz"
+      ]
+    },
+    {
+      "name": "freiburg2_pioneer_slam",
+      "folder": "rgbd_dataset_freiburg2_pioneer_slam",
+      "url": "https://cvg.cit.tum.de/rgbd/dataset/freiburg2/rgbd_dataset_freiburg2_pioneer_slam.tgz",
+      "shards": [
+        "tum_pioneer_slam.npz"
+      ]
+    },
+    {
+      "name": "freiburg2_pioneer_360",
+      "folder": "rgbd_dataset_freiburg2_pioneer_360",
+      "url": "https://cvg.cit.tum.de/rgbd/dataset/freiburg2/rgbd_dataset_freiburg2_pioneer_360.tgz",
+      "shards": [
+        "tum_pioneer_360.npz"
+      ]
+    },
+    {
+      "name": "freiburg3_long_office_household",
+      "folder": "rgbd_dataset_freiburg3_long_office_household",
+      "url": "https://cvg.cit.tum.de/rgbd/dataset/freiburg3/rgbd_dataset_freiburg3_long_office_household.tgz",
+      "shards": [
+        "tum_long_office_household.npz"
+      ]
+    }
+  ],
+  "train": [
+    "tg_abandonedcable_data_diff_p1000_p1.npz",
+    "tg_abandonedcable_data_diff_p1000_p2.npz",
+    "tg_abandonedcable_data_diff_p1001_p1.npz",
+    "tg_abandonedcable_data_diff_p1001_p2.npz",
+    "tg_abandonedfactory2_data_diff_p1000_p1.npz",
+    "tg_abandonedfactory2_data_diff_p1000_p2.npz",
+    "tg_abandonedfactory2_data_diff_p1001_p1.npz",
+    "tg_abandonedfactory2_data_diff_p1001_p2.npz",
+    "tg_abandonedfactory_data_omni_p0000_p1.npz",
+    "tg_abandonedfactory_data_omni_p0000_p2.npz",
+    "tg_abandonedfactory_data_omni_p0001_p1.npz",
+    "tg_abandonedfactory_data_omni_p0001_p2.npz",
+    "tg_abandonedfactory_data_omni_p0001_p3.npz",
+    "tg_abandonedschool_data_diff_p1000_p1.npz",
+    "tg_abandonedschool_data_diff_p1000_p2.npz",
+    "tg_abandonedschool_data_diff_p1000_p3.npz",
+    "tg_abandonedschool_data_diff_p1000_p4.npz",
+    "tg_abandonedschool_data_diff_p1000_p5.npz",
+    "tg_abandonedschool_data_diff_p1001_p1.npz",
+    "tg_abandonedschool_data_diff_p1001_p2.npz",
+    "tg_abandonedschool_data_diff_p1001_p3.npz",
+    "tg_amusementpark_data_omni_p0000_p1.npz",
+    "tg_amusementpark_data_omni_p0000_p2.npz",
+    "tg_amusementpark_data_omni_p0000_p3.npz",
+    "tg_amusementpark_data_omni_p0001_p1.npz",
+    "tg_amusementpark_data_omni_p0001_p2.npz",
+    "tg_amusementpark_data_omni_p0001_p3.npz",
+    "tg_amusementpark_data_omni_p0001_p4.npz",
+    "tg_ancienttowns_data_omni_p0000_p1.npz",
+    "tg_ancienttowns_data_omni_p0000_p2.npz",
+    "tg_ancienttowns_data_omni_p0001.npz",
+    "tg_antiquity3d_data_diff_p1000_p1.npz",
+    "tg_antiquity3d_data_diff_p1000_p2.npz",
+    "tg_antiquity3d_data_diff_p1000_p3.npz",
+    "tg_antiquity3d_data_diff_p1000_p4.npz",
+    "tg_antiquity3d_data_diff_p1000_p5.npz",
+    "tg_antiquity3d_data_diff_p1001_p1.npz",
+    "tg_antiquity3d_data_diff_p1001_p2.npz",
+    "tg_antiquity3d_data_diff_p1001_p3.npz",
+    "tg_antiquity3d_data_diff_p1001_p4.npz",
+    "tg_brushifymoon_data_omni_p0001_p1.npz",
+    "tg_brushifymoon_data_omni_p0001_p2.npz",
+    "tg_brushifymoon_data_omni_p0001_p3.npz",
+    "tg_brushifymoon_data_omni_p0001_p4.npz",
+    "tg_brushifymoon_data_omni_p0001_p5.npz",
+    "tg_carwelding_data_diff_p1000_p1.npz",
+    "tg_carwelding_data_diff_p1000_p2.npz",
+    "tg_carwelding_data_diff_p1001_p1.npz",
+    "tg_carwelding_data_diff_p1001_p2.npz",
+    "tg_castlefortress_data_diff_p1001_p1.npz",
+    "tg_castlefortress_data_diff_p1001_p2.npz",
+    "tg_castlefortress_data_diff_p1001_p3.npz",
+    "tg_castlefortress_data_diff_p1001_p4.npz",
+    "tg_castlefortress_data_diff_p1001_p5.npz",
+    "tg_coalmine_data_diff_p1000_p1.npz",
+    "tg_coalmine_data_diff_p1000_p2.npz",
+    "tg_coalmine_data_diff_p1001_p1.npz",
+    "tg_coalmine_data_diff_p1001_p2.npz",
+    "tg_coalmine_data_diff_p1001_p3.npz",
+    "tg_constructionsite_data_diff_p1001_p1.npz",
+    "tg_constructionsite_data_diff_p1001_p2.npz",
+    "tg_constructionsite_data_diff_p1001_p3.npz",
+    "tg_constructionsite_data_diff_p1001_p4.npz",
+    "tg_cyberpunkdowntown_data_diff_p1000_p1.npz",
+    "tg_cyberpunkdowntown_data_diff_p1000_p2.npz",
+    "tg_cyberpunkdowntown_data_diff_p1000_p3.npz",
+    "tg_cyberpunkdowntown_data_diff_p1001_p1.npz",
+    "tg_cyberpunkdowntown_data_diff_p1001_p2.npz",
+    "tg_cyberpunkdowntown_data_diff_p1001_p3.npz",
+    "tg_cyberpunkdowntown_data_diff_p1001_p4.npz",
+    "tg_desertgasstation_data_omni_p0000_p1.npz",
+    "tg_desertgasstation_data_omni_p0000_p2.npz",
+    "tg_desertgasstation_data_omni_p0000_p3.npz",
+    "tg_desertgasstation_data_omni_p0001_p1.npz",
+    "tg_desertgasstation_data_omni_p0001_p2.npz",
+    "tg_downtown_data_anymal_p2000_p1.npz",
+    "tg_downtown_data_anymal_p2000_p2.npz",
+    "tg_downtown_data_anymal_p2000_p3.npz",
+    "tg_downtown_data_anymal_p2001_p1.npz",
+    "tg_downtown_data_anymal_p2001_p2.npz",
+    "tg_downtown_data_anymal_p2001_p3.npz",
+    "tg_endoftheworld_data_omni_p0000_p1.npz",
+    "tg_endoftheworld_data_omni_p0000_p2.npz",
+    "tg_endoftheworld_data_omni_p0000_p3.npz",
+    "tg_endoftheworld_data_omni_p0001_p1.npz",
+    "tg_endoftheworld_data_omni_p0001_p2.npz",
+    "tg_endoftheworld_data_omni_p0001_p3.npz",
+    "tg_factoryweather_data_omni_p0001_p1.npz",
+    "tg_factoryweather_data_omni_p0001_p2.npz",
+    "tg_factoryweather_data_omni_p0001_p3.npz",
+    "tg_factoryweather_data_omni_p0001_p4.npz",
+    "tg_fantasy_data_diff_p1001_p1.npz",
+    "tg_fantasy_data_diff_p1001_p2.npz",
+    "tg_fantasy_data_diff_p1001_p3.npz",
+    "tg_forestenv_data_anymal_p2000_p1.npz",
+    "tg_forestenv_data_anymal_p2000_p2.npz",
+    "tg_forestenv_data_anymal_p2000_p3.npz",
+    "tg_forestenv_data_anymal_p2001_p1.npz",
+    "tg_forestenv_data_anymal_p2001_p2.npz",
+    "tg_forestenv_data_anymal_p2001_p3.npz",
+    "tg_gascola_data_anymal_p2000_p1.npz",
+    "tg_gascola_data_anymal_p2000_p2.npz",
+    "tg_gascola_data_anymal_p2000_p3.npz",
+    "tg_gascola_data_anymal_p2001_p1.npz",
+    "tg_gascola_data_anymal_p2001_p2.npz",
+    "tg_gascola_data_anymal_p2001_p3.npz",
+    "tum_desk.npz",
+    "tum_long_office_household.npz",
+    "tum_pioneer_360.npz",
+    "tum_pioneer_slam.npz"
+  ],
+  "val": [
+    "tg_brushifymoon_data_omni_p0000_p1.npz",
+    "tg_brushifymoon_data_omni_p0000_p2.npz",
+    "tg_brushifymoon_data_omni_p0000_p3.npz",
+    "tg_brushifymoon_data_omni_p0000_p4.npz",
+    "tg_brushifymoon_data_omni_p0000_p5.npz",
+    "tg_brushifymoon_data_omni_p0000_p6.npz",
+    "tg_brushifymoon_data_omni_p0000_p7.npz",
+    "tg_castlefortress_data_diff_p1000_p1.npz",
+    "tg_castlefortress_data_diff_p1000_p2.npz",
+    "tg_castlefortress_data_diff_p1000_p3.npz",
+    "tg_castlefortress_data_diff_p1000_p4.npz",
+    "tg_castlefortress_data_diff_p1000_p5.npz",
+    "tg_castlefortress_data_diff_p1000_p6.npz",
+    "tg_constructionsite_data_diff_p1000_p1.npz",
+    "tg_constructionsite_data_diff_p1000_p2.npz",
+    "tg_constructionsite_data_diff_p1000_p3.npz",
+    "tg_constructionsite_data_diff_p1000_p4.npz",
+    "tg_constructionsite_data_diff_p1000_p5.npz",
+    "tg_factoryweather_data_omni_p0000_p1.npz",
+    "tg_factoryweather_data_omni_p0000_p2.npz",
+    "tg_factoryweather_data_omni_p0000_p3.npz",
+    "tg_factoryweather_data_omni_p0000_p4.npz",
+    "tg_factoryweather_data_omni_p0000_p5.npz",
+    "tg_factoryweather_data_omni_p0000_p6.npz",
+    "tg_fantasy_data_diff_p1000_p1.npz",
+    "tg_fantasy_data_diff_p1000_p2.npz",
+    "tg_fantasy_data_diff_p1000_p3.npz"
+  ]
+}

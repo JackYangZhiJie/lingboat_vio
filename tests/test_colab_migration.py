@@ -146,3 +146,66 @@ def test_prepare_colab_bundle_inspects_synthetic_source_root(tmp_path: Path) -> 
     cmds = mod.format_upload_commands(src)
     assert "rclone copy" in cmds
     assert "latest.pt" in cmds
+
+
+def test_plan_a_split_json_has_exact_137_shards() -> None:
+    split = json.loads((REPO_ROOT / "configs" / "plan_a_split.json").read_text(encoding="utf-8"))
+    assert len(split["tartanground"]) == 40
+    assert len(split["tum"]) == 4
+    assert len(split["train"]) == 110
+    assert len(split["val"]) == 27
+    all_from_seqs = [
+        name
+        for group in (split["tartanground"], split["tum"])
+        for entry in group
+        for name in entry["shards"]
+    ]
+    assert sorted(all_from_seqs) == sorted(split["train"] + split["val"])
+
+
+def test_colab_fetch_datasets_resume_and_manifests(tmp_path: Path) -> None:
+    mod = _load_script("scripts/ops/deploy/colab_fetch_datasets.py", "colab_fetch_datasets")
+    split = {
+        "tartanground_repo": "theairlabcmu/TartanGround",
+        "frames_per_shard": 600,
+        "tartanground": [
+            {"rel": "SceneA/Data_diff/P1000", "seq": "tg_scenea_data_diff_p1000", "shards": ["tg_scenea_p1.npz", "tg_scenea_p2.npz"]}
+        ],
+        "tum": [
+            {"name": "freiburg1_desk", "folder": "rgbd_dataset_freiburg1_desk", "url": "https://example.com/a.tgz", "shards": ["tum_desk.npz"]}
+        ],
+        "train": ["tum_desk.npz"],
+        "val": ["tg_scenea_p1.npz", "tg_scenea_p2.npz"],
+    }
+    drive_root = tmp_path / "drive"
+    proc = drive_root / "data" / "processed"
+    _make_shard(proc / "tum_desk.npz")
+    _make_shard(proc / "tg_scenea_p1.npz")
+    assert mod.sequence_already_complete(proc, ["tum_desk.npz"]) is True
+    # Missing p2 -> sequence must NOT be treated as complete!
+    assert mod.sequence_already_complete(proc, ["tg_scenea_p1.npz", "tg_scenea_p2.npz"]) is False
+
+    _make_shard(proc / "tg_scenea_p2.npz")
+    assert mod.sequence_already_complete(proc, ["tg_scenea_p1.npz", "tg_scenea_p2.npz"]) is True
+
+    res = mod.run_pipeline(
+        split=split,
+        drive_root=drive_root,
+        work_dir=tmp_path / "work",
+        skip_weights=True,
+    )
+    assert res["skipped"] == 2
+    assert res["failed"] == []
+    assert json.loads((proc / "train_manifest.json").read_text())["sequences"] == ["tum_desk.npz"]
+    assert json.loads((proc / "val_manifest.json").read_text())["sequences"] == ["tg_scenea_p1.npz", "tg_scenea_p2.npz"]
+
+
+def test_colab_download_notebook_is_valid_json() -> None:
+    nb_path = REPO_ROOT / "notebooks" / "colab_download_datasets.ipynb"
+    assert nb_path.is_file()
+    nb = json.loads(nb_path.read_text(encoding="utf-8"))
+    assert nb["nbformat"] == 4
+    joined = "\n".join("".join(c.get("source", [])) for c in nb["cells"])
+    assert "colab_fetch_datasets.py" in joined
+    assert "HF_HUB_ENABLE_HF_TRANSFER=1" in joined
+    assert "https://github.com/JackYangZhiJie/lingboat_vio.git" in joined
