@@ -1,0 +1,52 @@
+# Datasets, weights, checkpoints, and outputs (repo-root only!).
+# NOTE: the leading "/" is required. A bare `data/` also matches
+# `src/lingbot_mono_vo/data/`, which would silently drop the dataset package
+# from git and break training on every fresh clone.
+/data/
+/weights/
+/checkpoints/
+/outputs/
+/logs/
+# datasets/ workspace: scripts + READMEs are tracked, dataset payloads are not.
+# (Extracted PNGs are not matched by the archive globs below, hence explicit dirs.)
+/datasets/download/tartanground/
+/datasets/download/grandtour/
+/datasets/download/tum_rgbd/
+/datasets/train/tartanground/*/
+/datasets/train/grandtour/*/
+/datasets/train/tum_rgbd/*/
+/datasets/train/*/_gt/
+/datasets/test/*/gt/
+/datasets/test/*/model/
+/datasets/test/*/frames/
+/datasets/plots/
+*.pt
+*.pth
+*.onnx
+*.engine
+*.npz
+*.tar
+*.tar.gz
+*.tar.bz2
+*.tar.xz
+*.tgz
+*.zip
+# 源码同步包就放在项目根目录，但绝不入库
+/lingbot_mono_vo-src.tar.gz
+/lingbot_mono_vo_colab-src.tar.gz
+# Colab 运行时自动生成的硬件配置与上传校验清单不入库
+/configs/train_distill_colab.yaml
+/colab_upload_manifest.json
+# 教师仓库（CC BY-NC 4.0）只在本机 clone，绝不 vendoring 进学生仓库
+/lingbot-map-v2/
+
+# Python & environments
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+.pytest_cache/
+.ruff_cache/
+dist/
+build/
+.DS_Store

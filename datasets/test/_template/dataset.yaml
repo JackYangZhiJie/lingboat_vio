@@ -1,0 +1,44 @@
+# <new_name> —— 测试源数据卡（复制 _template 后修改）
+
+name: <new_name>
+title: <数据集 · 子序列>
+dataset: tartanground     # tartanground | grandtour | tum
+
+origin:
+  provider: <提供方>
+  source: <主页或 HuggingFace 链接>
+  license: <CC-BY-4.0 / MIT / ...>
+  citation: <论文引用>
+  note: <帧数/频率/分辨率/已知限制>
+
+data:
+  # 规范位置：stage 后的解压目录（原始 zip/tar 在 datasets/download/<dataset>/...）
+  raw_dir: datasets/train/<dataset>/<scene>/<seq>
+  shard: ""               # 可选：data/processed/<seq>.npz
+  images: ""              # 可选：图像目录（可写列表）
+  images_archive: ""      # 可选：zip/tar（自动解到 frames/；可写列表）
+  images_archive_kind: "" # 留空 = 用 dataset 名字；否则 tartanground | grandtour
+  calib: configs/camera_calib.yaml
+
+gt:
+  kind: tartanground      # tartanground | tum | grandtour | shard | precomputed
+  camera: lcam_front      # kind=tartanground
+  fps: 0
+  stride: 1
+  # stream: cpt7_ie_tc_odometry   # kind=grandtour
+  # quat_order: xyzw
+  # orien: b2w
+  # trajectory: path/to/trajectory.npz   # kind=precomputed
+  out_dir: datasets/test/<new_name>/gt
+
+model:
+  out_dir: outputs/odom/<seq>
+  ckpt: ""                # 留空则读 --ckpt 或 $LINGBOT_CKPT
+  mode: incremental
+  window: 32
+
+teacher:
+  trajectory: ""          # 教师伪 GT；没有就留空
+
+plots:
+  dir: datasets/plots/test/<new_name>

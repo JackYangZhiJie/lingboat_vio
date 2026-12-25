@@ -1,0 +1,53 @@
+# Tiny model for the CPU end-to-end smoke run.
+# Purpose: exercise the real training script (dataset -> 5ch -> backbone -> GQA +
+# 2D/3D RoPE -> 3 losses -> backward -> checkpoint) in ~1 minute, without a GPU.
+# NOT for real training: 128-d / 2-layer, random-init backbone, no pretrained DINOv2.
+model:
+  name: "gct_small_vo_smoke"
+  resolution_profiles:
+    smoke: [84, 112]
+  default_profile: "smoke"
+  in_chans: 5
+
+  backbone:
+    type: "scratch_conv_stem"   # no pretrained_path -> lightweight conv stem
+    patch_size: 14
+    embed_dim: 128
+    num_heads: 2
+    enable_highfreq_bypass: true
+    highfreq_channels: 16
+    gca_grid_hw: [4, 6]
+
+  aggregator:
+    depth: 2
+    embed_dim: 128
+    num_heads: 2
+    mlp_ratio: 4.0
+    selected_idx: [0, 1]
+    num_special_tokens: 6
+    enable_3d_rope: true
+    max_frame_num: 1024
+    rope:
+      frame_2d: true
+      video_3d: true
+      fhw_dim: [20, 22, 22]
+      max_frames: 1024
+
+  memory:
+    anchor_frames: 2
+    local_window: 4
+    traj_memory: 8
+
+  camera_head:
+    dim_in: 256
+    trunk_depth: 2
+    num_heads: 4
+    num_iterations: 2
+
+  depth_head:
+    enabled: true
+    features: 16
+
+  distill_projector:
+    enabled: false
+    teacher_dim: 64

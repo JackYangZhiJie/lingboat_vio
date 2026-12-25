@@ -1,0 +1,46 @@
+# Quadruped Monocular Camera Calibration & Runtime Configuration
+camera:
+  model: "pinhole"
+  width: 1280
+  height: 720
+  # Example intrinsics (replace with actual checkerboard calibration)
+  fx: 615.0
+  fy: 615.0
+  cx: 640.0
+  cy: 360.0
+  # Radial-tangential distortion [k1, k2, p1, p2, k3]
+  dist_coeffs: [0.0, 0.0, 0.0, 0.0, 0.0]
+
+  # Rigid extrinsic T_base_cam: camera (OpenCV: X-right, Y-down, Z-forward)
+  # -> robot base_link (ROS REP-103: X-forward, Y-left, Z-up)
+  T_base_cam:
+    translation: [0.28, 0.0, 0.05]
+    # Rotation matrix mapping camera frame vectors to base_link frame
+    rotation_matrix:
+      - [0.0,  0.0, 1.0]
+      - [-1.0, 0.0, 0.0]
+      - [0.0, -1.0, 0.0]
+
+runtime:
+  profile: "balanced"              # fast (336x196) | balanced (448x252) | high (504x280)
+  keyframe_trans_thresh_m: 0.08
+  keyframe_rot_thresh_deg: 4.0
+  max_non_keyframe_gap: 10
+  depth_every_n_keyframes: 1       # ~10 Hz dense pointcloud for local_costmap
+  # Optional per-camera isotropic scale multiplier (1.0 = use raw model metric output)
+  scale_factor: 1.0
+  # Incremental mode re-anchoring cap (0 = auto rope_max_frames-8; set 24~32 for Stage-1 ckpts)
+  max_segment_frames: 0
+  # Seamless SE(3) window reset before 3D RoPE limit
+  window_reset_keyframes: 384
+  window_overlap_keyframes: 8
+
+ros2:
+  image_topic: "/camera/image_raw"
+  camera_info_topic: "/camera/camera_info"
+  odom_topic: "/mono_vo/odometry"
+  pointcloud_topic: "/mono_vo/points_front"
+  odom_frame: "odom"
+  base_frame: "base_link"
+  publish_tf: true
+  publish_pointcloud: true

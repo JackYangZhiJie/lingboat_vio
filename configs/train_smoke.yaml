@@ -1,0 +1,60 @@
+# CPU end-to-end smoke run (2 optimizer steps, ~1 minute).
+#   python scripts/dataset/convert/make_smoke_shard.py
+#   python scripts/train/run/train_distill.py --model-config configs/model_smoke.yaml \
+#       --train-config configs/train_smoke.yaml --stage stage1
+experiment:
+  name: "smoke"
+  output_dir: "outputs/smoke"
+  seed: 0
+
+hardware:
+  precision: "fp32"
+  use_flex_attention: false      # FlexAttention is CUDA-only here
+  use_compiled_flex_attention: false
+  use_gradient_checkpoint: false # keep CPU runtime low
+  backbone_frame_chunk_size: 4
+  num_workers: 0                 # Windows + tiny dataset: no worker processes
+  pin_memory: false
+
+data:
+  train_manifest: "data/processed_smoke/manifest_smoke.json"
+  val_manifest: "data/processed_smoke/manifest_smoke.json"
+  curriculum_refresh_steps: 1
+  train_resolutions:
+    - [84, 112]
+  foldback_strides: [1, 2]
+  augmentation:
+    co_jitter_prob: 0.0
+    color_jitter_prob: 0.0
+    motion_blur_prob: 0.0
+    inplane_roll_deg: 0.0
+
+loss:
+  lambda_abs_pose: 1.0
+  lambda_rel_pose: 2.0
+  lambda_rel_trans: 1.0
+  pure_rot_trans_weight: 3.0
+  pure_rot_thresh_m: 0.01
+  lambda_depth: 0.5
+  lambda_token_distill: 0.0      # shards carry no teacher_special
+  iter_weights: [0.5, 1.0]
+
+curriculum:
+  stage1:
+    steps: 2
+    seq_len_start: 4
+    seq_len_end: 4
+    local_window_range: [2, 4]
+    batch_size: 1
+    grad_accum_steps: 1
+    lr_backbone: 1.0e-4
+    lr_other: 1.0e-4
+    weight_decay: 0.0
+    warmup_ratio: 0.0
+
+checkpointing:
+  save_every_steps: 1
+  val_every_steps: 2
+  val_batches: 2
+  keep_last_k: 1
+  auto_resume: false

@@ -1,0 +1,25 @@
+name: tum_rgbd_dataset_freiburg2_pioneer_360
+title: TUM RGB-D · rgbd_dataset_freiburg2_pioneer_360
+dataset: tum
+origin:
+  sequence: rgbd_dataset_freiburg2_pioneer_360
+data:
+  raw_dir: datasets/train/tum_rgbd/rgbd_dataset_freiburg2_pioneer_360
+  shard: data/processed/tum_pioneer_360.npz
+  images: datasets/train/tum_rgbd/rgbd_dataset_freiburg2_pioneer_360/rgb
+  images_archive: ''
+  images_archive_kind: ''
+  calib: configs/camera_calib.yaml
+gt:
+  kind: tum
+  stride: 1
+  out_dir: datasets/test/tum_rgbd_dataset_freiburg2_pioneer_360/gt
+model:
+  out_dir: outputs/odom/tum_rgbd_dataset_freiburg2_pioneer_360
+  ckpt: ''
+  mode: incremental
+  window: 32
+teacher:
+  trajectory: ''
+plots:
+  dir: datasets/plots/test/tum_rgbd_dataset_freiburg2_pioneer_360

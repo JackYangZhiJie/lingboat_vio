@@ -1,0 +1,16 @@
+* text=auto eol=lf
+*.sh   text eol=lf
+*.py   text eol=lf
+*.yaml text eol=lf
+*.yml  text eol=lf
+*.json text eol=lf
+*.md   text eol=lf
+
+# Binary artefacts that must never be normalised
+*.pt    binary
+*.pth   binary
+*.onnx  binary
+*.npz   binary
+*.tgz   binary
+*.zip   binary
+*.tar   binary

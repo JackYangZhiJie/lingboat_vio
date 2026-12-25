@@ -1,0 +1,65 @@
+[build-system]
+requires = ["setuptools>=68", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "lingbot-mono-vo"
+version = "0.1.0"
+description = "Pure Monocular Metric-Scale Streaming Visual Odometry distilled from LingBot-Map"
+requires-python = ">=3.10"
+dependencies = [
+    "numpy>=1.24,<2.0",
+    "scipy>=1.11",
+    "PyYAML>=6.0",
+    "Pillow>=10.0",
+    "opencv-python>=4.8",
+    "einops>=0.8",
+    "tqdm>=4.66",
+    "huggingface_hub>=0.24",
+    # torch was missing from the original manifest even though every module imports it.
+    # >=2.7 is required for Blackwell (RTX 50 series, sm_120) kernels; install the
+    # matching build explicitly on the server, e.g.
+    #   pip install torch --index-url https://download.pytorch.org/whl/cu128
+    "torch>=2.7",
+]
+
+[project.optional-dependencies]
+train = [
+    "webdataset>=0.2.86",
+    "tensorboard>=2.16",
+]
+teacher = [
+    "modelscope>=1.20",
+    "onnxruntime-gpu>=1.18",
+]
+export = [
+    "onnx>=1.16",
+    "onnxsim>=0.4.36",
+]
+plot = [
+    "matplotlib>=3.8",
+]
+gt = [
+    # GrandTour ships cpt7_ie_tc_odometry as zarr v2 + blosc/lz4
+    "zarr>=2.18,<3",
+    "numcodecs>=0.12",
+]
+dev = [
+    "pytest>=8.0",
+]
+
+[tool.setuptools]
+package-dir = {"" = "src"}
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["src"]
+addopts = "-ra"
+
+[tool.ruff.lint.isort]
+# scripts/*/*/*.py import each other as sibling modules (e.g. train_vram_probe imports
+# train_distill); treating them as first-party keeps CLI and editor in agreement.
+known-first-party = ["lingbot_mono_vo", "train_distill"]

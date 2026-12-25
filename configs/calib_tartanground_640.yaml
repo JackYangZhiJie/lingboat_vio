@@ -1,0 +1,10 @@
+# TartanGround lcam_front exact pinhole intrinsics (640x640, 90 deg FOV)
+camera:
+  model: "pinhole"
+  width: 640
+  height: 640
+  fx: 320.0
+  fy: 320.0
+  cx: 320.0
+  cy: 320.0
+  dist_coeffs: [0.0, 0.0, 0.0, 0.0, 0.0]

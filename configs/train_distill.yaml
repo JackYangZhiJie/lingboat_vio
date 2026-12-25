@@ -1,0 +1,124 @@
+# Training & Knowledge Distillation Configuration (Tuned for RTX 5070 Ti 16GB)
+experiment:
+  name: "gct_small_vo_v1"
+  output_dir: "outputs/gct_small_vo_v1"
+  seed: 42
+
+hardware:
+  precision: "bf16"
+  use_flex_attention: true
+  # FlexAttention 必须 torch.compile 才会 lower 成融合 kernel；不编译会物化完整
+  # LxL 分数矩阵（PyTorch 官方博客/文档均为该结论），是长序列的主要瓶颈。
+  use_compiled_flex_attention: true
+  use_gradient_checkpoint: true
+  # 显存主旋钮：backward 会重算一个 chunk，该 chunk 的激活就是峰值。
+  # 实测 280x504 / seq27 / effective batch 8：chunk=40 只有 8.6G（约 29k tokens/chunk）。
+  # 按“固定开销≈4G + 0.15GB/k token”外推：chunk=72 预计 step_peak≈12–13G，
+  # 仍低于 14GiB 进程硬上限；若某分辨率/seq 撞顶，OOM 自愈会降 30% 并记天花板。
+  # 基础值 16 是 stage2 安全默认（stage2 长序列显式覆盖为 16）；stage1 覆盖为 72，
+  # adaptive 按分辨率放大为 280x504→72 / 252x448→90 / 196x336→154（tokens/chunk≈52k）。
+  backbone_frame_chunk_size: 16   # 全局安全默认；stage1 用 72（见下方 stage1 覆盖）
+  # 进程级硬上限（GiB）：超过直接 OOM，绝不允许再涨。配合 expandable_segments 使用。
+  max_vram_gb: 14
+  # 每个 worker 会缓存 1 个完整 shard（~0.8GB）：6 个 worker + pinned batch 在
+  # 16GB 内存的机器上会被内核 oom-kill（日志无 Traceback）。默认 4，内存充裕可调高。
+  num_workers: 4
+  pin_memory: true
+
+data:
+  train_manifest: "data/processed/train_manifest.json"
+  val_manifest: "data/processed/val_manifest.json"
+  # DataLoader workers keep their own copy of the Dataset, so the progressive
+  # sequence-length curriculum is only refreshed (and workers respawned) every N steps.
+  curriculum_refresh_steps: 1000
+  # 每个 DataLoader worker 在一个 shard 上连续取 N 个样本再换 shard（shard-sticky 采样）。
+  # 压缩 npz 整片解压约 2–5s（447MB 实测 4.5s）；旧随机采样几乎每个样本都换 shard，
+  # GPU 空等、step 5.6s。保持同一 shard 后 1-entry cache 命中率≈100%，
+  # 每 256 样本才解压一次（8 workers 并行，摊到每步接近 0）。
+  samples_per_shard: 256
+  prefetch_factor: 2
+  # Multi-scale random resolution training buckets (H, W)
+  train_resolutions:
+    - [196, 336]
+    - [252, 448]
+    - [280, 504]
+  foldback_strides: [1, 2, 3, 4]
+  # 按分辨率桶平衡显存：chunk 与每帧 token 数成反比（在 stage 覆盖的 chunk 基础上放大）。
+  # stage1 基础 72：280x504→72，252x448→90，196x336→154；峰值目标 12–13G（<14GiB）。
+  adaptive_chunk_by_resolution: true
+  chunk_reference_hw: [280, 504]
+  # 显存自适应（永远不会超过 hardware.max_vram_gb）：
+  #  - CUDA OOM：自动把 chunk 降 30% / micro-batch 分组降档，empty_cache 后重试本 step，
+  #    不再整进程崩掉；失败过的 (分辨率, seq_len) 会记天花板，不会反复撞同一面墙。
+  #  - 显存闲置：step_peak < memory_target_ratio×cap 且连续稳定 memory_grow_every_steps 步，
+  #    自动把 chunk / micro-batch 分组涨回去（解决小分辨率/短序列只有 6–8GB 利用率）。
+  #  - micro-batch 分组只取 grad_accum 的因数，有效 batch（2×4=8）保持不变。
+  adaptive_micro_batch: true
+  memory_target_ratio: 0.85
+  memory_grow_every_steps: 50
+  augmentation:
+    co_jitter_prob: 0.3
+    color_jitter_prob: 0.9
+    motion_blur_prob: 0.25
+    motion_blur_kernel_range: [5, 11]
+    inplane_roll_deg: 5.0
+
+loss:
+  lambda_abs_pose: 1.0
+  lambda_rel_pose: 2.0
+  lambda_rel_trans: 1.0
+  pure_rot_trans_weight: 3.0       # Extra penalty on false translation during in-place spins
+  pure_rot_thresh_m: 0.01
+  lambda_depth: 0.5
+  max_depth_m: 50.0                # Mask far sky/background (>50m) so near ground drives metric scale
+  use_log_depth: true              # Log-depth L1 + grad loss balances near & mid-range gradients
+  lambda_token_distill: 0.0        # LingBot-Map 2.0 does not expose 2048-d aggregator tokens
+  iter_weights: [0.5, 1.0]         # Weights for 2-iteration CameraCausalHead outputs
+
+curriculum:
+  stage1:
+    steps: 40000
+    seq_len_start: 16
+    seq_len_end: 32
+    local_window_range: [8, 16]
+    # 每步微批次 2 x 累积 4 = 有效 batch 8（与 1x8 等价），GPU 利用率更高。
+    # 若显存不够：回到 batch_size 1 / grad_accum_steps 8。
+    # per-stage 硬件覆盖（只影响 stage1；不写则用 hardware 段）：
+    #   use_gradient_checkpoint / backbone_frame_chunk_size
+    # 探测：scripts/train/run/train_vram_probe.py --target-gb 14 --seq-len 32 --hw 280x504 --batches 8 --chunks 48,56,64,72,80 --modes on
+    batch_size: 2
+    grad_accum_steps: 4
+    # chunk=40 实测 8.6G（seq27/280x504/effective batch 8）；提到 72（tokens/chunk≈52k）
+    # 目标 step_peak≈12–13G（日志十进制 G），仍低于 14GiB 进程硬上限；若某桶超限，
+    # OOM 自愈会降 30% 并记住天花板（不会崩）。
+    backbone_frame_chunk_size: 72
+    use_gradient_checkpoint: true
+    lr_backbone: 5.0e-5
+    lr_other: 2.0e-4
+    weight_decay: 0.05
+    warmup_ratio: 0.05
+    min_lr_ratio: 0.01
+  stage2:
+    steps: 60000
+    seq_len_start: 32
+    seq_len_end: 128
+    local_window_range: [8, 16]
+    batch_size: 1
+    grad_accum_steps: 8
+    # 长序列段保持原来的保守 chunk（全局 hardware 默认也是 16）：seq128 时 GCA 激活
+    # 随序列增长，不能沿用 stage1 的 72。
+    backbone_frame_chunk_size: 16
+    use_gradient_checkpoint: true
+    lr_backbone: 2.0e-5
+    lr_other: 1.0e-4
+    weight_decay: 0.05
+    warmup_ratio: 0.05
+    min_lr_ratio: 0.01
+
+checkpointing:
+  log_every_steps: 25     # 每 N 个 optimizer step 打一行（含 s/step 与 ETA）
+  save_every_steps: 500
+  val_every_steps: 500
+  val_batches: 16         # evenly-spaced deterministic validation clips across val_manifest
+  keep_last_k: 5        # keep the newest K step_*.pt files; latest.pt / best.pt are never pruned
+  auto_resume: true

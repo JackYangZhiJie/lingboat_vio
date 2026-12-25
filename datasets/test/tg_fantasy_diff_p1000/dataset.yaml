@@ -1,0 +1,29 @@
+name: tg_fantasy_diff_p1000
+title: TartanGround · Fantasy/Data_diff/P1000
+dataset: tartanground
+origin:
+  scene: Fantasy
+  route: Data_diff
+  sequence: P1000
+data:
+  raw_dir: datasets/train/tartanground/Fantasy/Data_diff/P1000
+  shard: ''
+  images: datasets/train/tartanground/Fantasy/Data_diff/P1000/image_lcam_front
+  images_archive: /home/root/datasets/tartanground/Fantasy/Data_diff/P1000/image_lcam_front.zip
+  images_archive_kind: tartanground
+  calib: configs/calib_tartanground_640.yaml
+gt:
+  kind: tartanground
+  camera: lcam_front
+  fps: 0
+  stride: 1
+  out_dir: datasets/test/tg_fantasy_diff_p1000/gt
+model:
+  out_dir: outputs/odom/tg_fantasy_p1000
+  ckpt: ''
+  mode: incremental
+  window: 32
+teacher:
+  trajectory: ''
+plots:
+  dir: datasets/plots/test/tg_fantasy_diff_p1000

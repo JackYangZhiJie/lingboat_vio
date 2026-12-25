@@ -1,0 +1,576 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>LingBot-Mono-VO Studio</title>
+  <link rel="stylesheet" href="/static/styles.css">
+</head>
+
+<body>
+  <div class="app">
+    <aside class="sidebar">
+      <div class="brand">
+        <div class="logo">VO</div>
+        <div class="brand-text">
+          <div class="brand-t">LingBot-Mono-VO</div>
+          <div class="brand-s">视觉里程计工作台</div>
+        </div>
+      </div>
+      <div class="ng">工作流</div>
+      <button class="nav active" data-tab="dash"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor"
+          stroke-width="2">
+          <rect x="3" y="3" width="7" height="7" rx="1.5" />
+          <rect x="14" y="3" width="7" height="7" rx="1.5" />
+          <rect x="3" y="14" width="7" height="7" rx="1.5" />
+          <rect x="14" y="14" width="7" height="7" rx="1.5" />
+        </svg><span class="nl">总览与体检</span></button>
+      <button class="nav" data-tab="data"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+          <ellipse cx="12" cy="5" rx="8" ry="3" />
+          <path d="M4 5v14c0 1.7 3.6 3 8 3s8-1.3 8-3V5" />
+        </svg><span class="nl">1. 数据与分片</span><span class="nb" id="nb-data">0</span></button>
+      <button class="nav" data-tab="train"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+          <path d="M13 2 3 14h7l-1 8 10-12h-7l1-8z" />
+        </svg><span class="nl">2. 训练管理</span><span class="nb" id="nb-train">0</span></button>
+      <button class="nav" data-tab="check"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+          <path d="M9 11l3 3L22 4" />
+          <path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11" />
+        </svg><span class="nl">3. GT vs 教师</span><span class="nb" id="nb-check">0</span></button>
+      <button class="nav" data-tab="infer"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+          <circle cx="6" cy="19" r="2.5" />
+          <circle cx="18" cy="5" r="2.5" />
+          <path d="M8.5 19H12a4 4 0 0 0 0-8H9a4 4 0 0 1 0-8h6.5" />
+        </svg><span class="nl">4. 推理与评测</span><span class="nb" id="nb-infer">0</span></button>
+      <div class="ng">系统</div>
+      <button class="nav" data-tab="cfg"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+          <circle cx="12" cy="12" r="3" />
+          <path d="M12 2v3M12 19v3M4.9 4.9l2.1 2.1M17 17l2.1 2.1M2 12h3M19 12h3M4.9 19.1 7 17M17 7l2.1-2.1" />
+        </svg><span class="nl">参数配置</span></button>
+      <div class="sfoot">
+        <div class="gpu-card"><span class="dot" id="gpu-dot"></span><span class="gt" id="gpu-pill">GPU 空闲</span></div>
+        <button class="btn btn-g btn-sm" style="width:100%;justify-content:center"
+          onclick="$('ssh-modal').classList.add('open')"><span class="sl">远程 / 内网访问指引</span></button>
+      </div>
+    </aside>
+
+    <div class="workspace">
+      <header class="topbar">
+        <div style="min-width:0">
+          <div class="tb-t" id="page-title">总览与体检</div>
+          <div class="tb-p" id="root-path">读取中...</div>
+        </div>
+        <div class="tb-r">
+          <button class="btn btn-s btn-sm" onclick="toggleConsole()">任务控制台 <span id="run-dot"
+              style="display:none;color:#2563eb">●</span></button>
+          <button class="btn btn-s btn-sm" onclick="refreshStatus(true)">刷新</button>
+        </div>
+      </header>
+
+      <main class="content">
+        <div class="wrap">
+          <!-- DASH -->
+          <section id="tab-dash" class="tab active">
+            <div id="calib-warn"></div>
+            <div class="pipeline" id="pipeline-bar"></div>
+            <div class="kpis" id="kpis"></div>
+            <div class="grid2">
+              <div class="card">
+                <div class="ch">
+                  <div>
+                    <h3 class="ct">一键体检</h3>
+                    <div class="cs">新环境或换服务器建议先运行</div>
+                  </div>
+                </div>
+                <div class="acts l">
+                  <button class="btn btn-p" onclick="run('doctor',{skip_teacher:false})">环境体检</button>
+                  <button class="btn btn-s" onclick="run('doctor',{skip_teacher:true})">跳过教师</button>
+                  <button class="btn btn-s" onclick="run('gpu_guard',{})">GPU 自检</button>
+                  <button class="btn btn-s" onclick="run('check_raw',{})">原始数据集</button>
+                </div>
+                <div class="cmd-prev" id="prev-box" style="display:none"><span id="prev-text"></span><button
+                    class="btn btn-dark btn-sm" onclick="copyText($('prev-text').textContent)">复制</button></div>
+              </div>
+              <div class="card">
+                <div class="ch">
+                  <div>
+                    <h3 class="ct">最近训练日志末尾</h3>
+                    <div class="cs" id="latest-log-file">logs/*.log</div>
+                  </div>
+                </div>
+                <pre class="log-box" id="latest-log">暂无日志</pre>
+              </div>
+            </div>
+          </section>
+
+          <!-- DATA -->
+          <section id="tab-data" class="tab">
+            <div class="card">
+              <div class="ch">
+                <div>
+                  <h3 class="ct">1.1 解压原始数据集（支持可视化多选，等价 <code>stage.py --select</code>）</h3>
+                  <div class="cs">先看未解压列表，勾选需要解压的序列后一键执行（自动建立测试源卡片）</div>
+                </div>
+                <button class="btn btn-s btn-sm" onclick="loadStageItems()">刷新列表</button>
+              </div>
+              <div class="row">
+                <div class="field"><label class="fl">数据集</label><select id="st-ds" onchange="loadStageItems()">
+                    <option value="all">all（全部）</option>
+                    <option value="tartanground">tartanground</option>
+                    <option value="grandtour">grandtour</option>
+                    <option value="tum_rgbd">tum_rgbd</option>
+                  </select></div>
+                <div class="field"><label class="fl">过滤关键词（可选）</label><input id="st-only" type="text"
+                    oninput="renderStageItems()" placeholder="输入关键词筛选或手填 --only"></div>
+              </div>
+              <div style="display:flex;gap:8px;align-items:center;margin-bottom:8px;flex-wrap:wrap">
+                <button class="btn btn-g btn-sm" onclick="selStage(true)">全选未解压</button>
+                <button class="btn btn-g btn-sm" onclick="selStage(false)">清空选择</button>
+                <span class="cs" id="st-summary" style="margin:0">点击刷新加载列表</span>
+              </div>
+              <ul class="list" id="st-items" style="max-height:210px;margin-bottom:10px"></ul>
+              <div class="toggles">
+                <label class="chk"><input type="checkbox" id="st-ov">覆盖已解压</label>
+                <label class="chk"><input type="checkbox" id="st-notest">不建测试源</label>
+                <label class="chk"><input type="checkbox" id="st-dry">dry-run</label>
+              </div>
+              <div class="acts">
+                <button class="btn btn-s" onclick="prev('stage_extract')">预览命令</button>
+                <button class="btn btn-s"
+                  onclick="run('stage_extract',{dataset:v('st-ds'),list_unextracted:true})">命令行列出未解压</button>
+                <button class="btn btn-s"
+                  onclick="run('stage_extract',{dataset:v('st-ds'),all_unextracted:true,overwrite:ck('st-ov'),no_test_sources:ck('st-notest'),dry_run:ck('st-dry')})">解压全部未解压</button>
+                <button class="btn btn-p" onclick="runStageSelected()">解压所选</button>
+              </div>
+            </div>
+
+            <div class="grid2">
+              <div class="card">
+                <div class="ch">
+                  <div>
+                    <h3 class="ct">1.2 序列 → Shard 状态（等价 <code>manage_shards.py</code>）</h3>
+                    <div class="cs">点击任意行自动填入右侧单段转换表单</div>
+                  </div>
+                  <button class="btn btn-s btn-sm" onclick="loadShardItems()">刷新</button>
+                </div>
+                <ul class="list" id="ms-items" style="max-height:220px;margin-bottom:10px"></ul>
+                <div class="acts">
+                  <button class="btn btn-s btn-sm"
+                    onclick="prev('manage_convert',{dataset:'all',no_split:ck('mf-nosplit'),dry_run:ck('ct-dry')})">预览批量</button>
+                  <button class="btn btn-p btn-sm"
+                    onclick="run('manage_convert',{dataset:'all',no_split:ck('mf-nosplit'),dry_run:ck('ct-dry')})">批量转换缺失
+                    Shard</button>
+                </div>
+              </div>
+              <div class="card">
+                <div class="ch">
+                  <div>
+                    <h3 class="ct">单段真值直出 Shard</h3>
+                    <div class="cs">纯 CPU、不过教师、真实米制尺度</div>
+                  </div>
+                </div>
+                <div class="field"><label class="fl">原始序列目录</label><input id="ct-dir" list="dl-tg" type="text"
+                    placeholder="datasets/train/tartanground/AbandonedCable/Data_diff/P1001"></div>
+                <div class="row">
+                  <div class="field"><label class="fl">输出 shard 名称</label><input id="ct-seq" type="text"
+                      placeholder="tg_abandonedcable_diff_p1001"></div>
+                  <div class="field"><label class="fl">每片帧数（0=不切）</label><input id="ct-fps" type="number" value="600">
+                  </div>
+                </div>
+                <div class="toggles"><label class="chk"><input type="checkbox" id="ct-ov">覆盖已有</label><label
+                    class="chk"><input type="checkbox" id="ct-dry">dry-run</label></div>
+                <div class="acts"><button class="btn btn-s" onclick="prev('convert_tartan')">预览命令</button><button
+                    class="btn btn-p" onclick="run('convert_tartan')">转换此段</button></div>
+              </div>
+            </div>
+
+            <div class="card">
+              <div class="ch">
+                <div>
+                  <h3 class="ct">1.2b 数据集过教师（TartanGround 对比 / GrandTour 伪标签）</h3>
+                  <div class="cs">对应 <code>QUICKSTART.md</code> §2.2 / §2.3</div>
+                </div>
+              </div>
+              <div class="alert a-info" style="margin-bottom:12px">
+                <strong>什么时候用这里？</strong><br>
+                • <b>TartanGround</b> 自带真值，正常训练用上方 <b>1.2</b>；只有想画「GT vs 教师 vs 模型」三线对比图时才走 ①→②→③→④→⑤。<br>
+                • <b>GrandTour</b> 没有深度真值，<b>必须</b>走这里 ①→②→③ 生成伪标签训练 Shard（无需执行 ④⑤）。
+              </div>
+
+              <div class="fl" style="font-weight:700;color:var(--text);margin-bottom:6px">A. 选择序列与输出名（先选这里）</div>
+              <div class="row">
+                <div class="field" style="max-width:170px"><label class="fl">数据集</label><select id="tf-ds" onchange="renderFrameSourceOpts()">
+                    <option value="tartanground">TartanGround</option>
+                    <option value="grandtour">GrandTour</option>
+                  </select></div>
+                <div class="field" style="flex:2"><label class="fl">选择序列（自动填入帧源目录与默认名称）</label><select id="tf-src-pick" onchange="pickFrameSource()">
+                    <option value="">-- 请选择已解压的序列 --</option>
+                  </select></div>
+                <div class="field" style="flex:1.4"><label class="fl" title="选择左侧序列后自动生成，决定产物文件名 data/frames/<名称>/ 和 data/processed/<名称>.npz；一般不用改">结果命名（自动生成，一般不用改）</label><input id="tf-seq" type="text"
+                    placeholder="选完左侧序列后自动生成"></div>
+              </div>
+              <div class="field"><label class="fl">帧源目录（选择上方序列会自动填充，也可手动改写或填 zip 路径）</label><input id="tf-src" type="text"
+                  placeholder="datasets/train/tartanground/.../image_lcam_front"></div>
+
+              <div class="fl" style="font-weight:700;color:var(--text);margin:10px 0 6px">B. 教师运行参数（已填推荐默认值，一般不用改）</div>
+              <div class="row">
+                <div class="field"><label class="fl" title="LingBot-Map 2.0 教师独立的 Python 3.11 conda 环境名">教师 conda 环境</label><input id="tf-env" type="text" value="lingbot-map2"></div>
+                <div class="field"><label class="fl" title="填 0 = 不定标（仅相对几何）；若已知拍摄走过的总米数可填写">已知路程 m（0=不填）</label><input id="tf-kd" type="number" step="0.1" value="0"></div>
+                <div class="field"><label class="fl" title="视频/序列总帧数超过此值才自动切段">切段阈值（帧）</label><input id="tf-so" type="number" value="800"></div>
+                <div class="field"><label class="fl" title="切段后每段最多帧数，建议 ≤900（教师上限 1024）">每段帧数（≤900）</label><input id="tf-sp" type="number" value="700"></div>
+                <div class="field"><label class="fl" title="相邻两段重叠帧数，步骤 ③ 和 ④ 必须保持一致">重叠帧数（③④一致）</label><input id="tf-ov" type="number" value="60"></div>
+              </div>
+
+              <div class="fl" style="font-weight:700;color:var(--text);margin:10px 0 6px">C. GT 对齐与三线图（仅 TartanGround 对比用；GrandTour 可留空）</div>
+              <div class="row">
+                <div class="field"><label class="fl">⑤ 对比测试源（选择后自动填 GT 路径）</label><select id="tf-test" onchange="onPickTeacherTest()">
+                    <option value="">-- 不画三线图可不选 --</option>
+                  </select></div>
+                <div class="field" style="flex:2"><label class="fl" title="若该文件还不存在，请直接点右侧「导出 GT」生成">④ GT 参考轨迹（自动填入）</label>
+                  <div style="display:flex;gap:8px;align-items:center">
+                    <input id="tf-gt" type="text" placeholder="datasets/test/<测试源>/gt/trajectory.npz" style="flex:1">
+                    <button class="btn btn-s btn-sm" type="button" onclick="runExportTeacherGt()">导出 GT</button>
+                  </div>
+                </div>
+              </div>
+              <div id="tf-gt-hint"></div>
+
+              <div class="toggles">
+                <label class="chk" title="跑完教师不自动改写 train/val 清单，避免测试对比数据混入训练集"><input type="checkbox" id="tf-nomf" checked>不改写训练清单（推荐）</label>
+                <label class="chk" title="已生成分段 shard 的序列直接跳过教师，适合中断续跑"><input type="checkbox" id="tf-skipt">跳过已完成分段</label>
+                <label class="chk" title="步骤 ④ 用 Sim(3) 将每段教师对齐到 GT 的尺度与世界系"><input type="checkbox" id="tf-anc" checked>按 GT 锚定对齐</label>
+                <label class="chk" title="重新提取帧 / 覆盖已有教师输出目录"><input type="checkbox" id="tf-ow">覆盖已有帧/输出</label>
+                <label class="chk" title="只打印命令不真正运行"><input type="checkbox" id="tf-dry">仅预览命令（dry-run）</label>
+              </div>
+              <div class="acts" style="flex-wrap:wrap">
+                <button class="btn btn-s btn-sm" title="把原始图像整理成连续编号帧目录 data/frames/<序列名>/" onclick="run('extract_frames_ds')">① 整理帧</button>
+                <button class="btn btn-s btn-sm" title="只打印会切几段，不调用 GPU、不跑教师" onclick="run('prepare_teacher',{...PARAM_BUILDERS.prepare_teacher(),dry_run:true})">② 预览切段数</button>
+                <button class="btn btn-p btn-sm" title="调用教师模型生成各段伪标签并转为 shard（占用 GPU）" onclick="run('prepare_teacher')">③ 跑教师 + Shard</button>
+                <button class="btn btn-s btn-sm" title="将分段 _p*.npz 拼接成一条完整教师轨迹（TartanGround 会锚定到 GT）" onclick="run('stitch_teacher')">④ 锚定拼接</button>
+                <button class="btn btn-s btn-sm" title="绘制 GT / 教师 / 模型 三线对比图" onclick="runTeacherRoute()">⑤ 画三线图</button>
+              </div>
+            </div>
+            <div class="card">
+              <div class="ch">
+                <div>
+                  <h3 class="ct">1.3 重建 train / val 清单</h3>
+                  <div class="cs">按轨迹成组切分，并自动留出测试集防止泄漏</div>
+                </div>
+              </div>
+              <div class="row">
+                <div class="field"><label class="fl">验证集比例 val_ratio</label><input id="mf-val" type="number" step="0.05"
+                    value="0.2"></div>
+                <div class="field"><label class="fl">匹配 pattern（可选，build_manifest）</label><input id="mf-pat" type="text"
+                    placeholder="如 tg_abandonedcable*.npz"></div>
+              </div>
+              <div class="toggles"><label class="chk"><input type="checkbox" id="mf-nosplit">不自动重切超大单文件 shard</label>
+              </div>
+              <div class="acts"><button class="btn btn-s" onclick="run('build_manifest')">按 pattern 重建</button><button
+                  class="btn btn-p" onclick="run('manage_rebuild')">重建清单（推荐）</button></div>
+            </div>
+            <div class="card">
+              <div class="ch">
+                <h3 class="ct">已有训练 Shards（<span id="shard-cnt">0</span>）</h3>
+              </div>
+              <ul class="list" id="shard-list"></ul>
+            </div>
+          </section>
+
+          <!-- TRAIN -->
+          <section id="tab-train" class="tab">
+            <div class="card">
+              <div class="ch">
+                <div>
+                  <h3 class="ct">训练验收判定（简洁版 · 5 项指标）</h3>
+                  <div class="cs">参考 <code>docs/13_training_acceptance.md</code> · 对齐 <code>run_odometry.py</code> 严格 SE(3) 口径</div>
+                </div>
+                <span class="badge st-stopped" id="ta-badge">未检测</span>
+              </div>
+              <div class="alert a-info" id="ta-action" style="margin-bottom:11px">点击「快速体检」读取现有 <code>best.pt</code> / <code>run_state.json</code> / 日志；正式验收点「跑验证集并判定」。</div>
+              <div style="overflow-x:auto;margin-bottom:10px">
+                <table style="width:100%;border-collapse:collapse;font-size:12.6px">
+                  <thead>
+                    <tr style="border-bottom:1px solid var(--border);color:var(--muted);text-align:left">
+                      <th style="padding:6px 8px">指标</th>
+                      <th style="padding:6px 8px">当前值</th>
+                      <th style="padding:6px 8px">标准（最低 / 正常 / 成功）</th>
+                      <th style="padding:6px 8px">状态</th>
+                    </tr>
+                  </thead>
+                  <tbody id="ta-rows">
+                    <tr><td colspan="4" style="padding:10px 8px;color:var(--muted)">暂未加载</td></tr>
+                  </tbody>
+                </table>
+              </div>
+              <div id="ta-meta" class="cs" style="margin-bottom:10px"></div>
+              <div id="ta-reasons"></div>
+              <div class="acts" style="flex-wrap:wrap">
+                <button class="btn btn-s" onclick="loadTrainAcceptance(true)">快速体检</button>
+                <button class="btn btn-s" onclick="prev('check_train_status',{stage:v('tr-stage'),eval_val:true})">预览验收命令</button>
+                <button class="btn btn-p" onclick="run('check_train_status',{stage:v('tr-stage'),eval_val:true})">跑验证集并判定</button>
+              </div>
+              <div class="cmd-prev" id="ta-prev-box" style="display:none"><span id="ta-prev-text"></span><button class="btn btn-dark btn-sm" onclick="copyText($('ta-prev-text').textContent)">复制</button></div>
+            </div>
+            <div class="card">
+              <div class="ch">
+                <div>
+                  <h3 class="ct">瓶颈诊断与调优建议</h3>
+                  <div class="cs">参考 <code>docs/14_tuning_guide.md</code> · 自动排查位姿未对齐、LR 无退火、深度未截断等问题</div>
+                </div>
+                <span class="badge st-stopped" id="dg-badge">未诊断</span>
+              </div>
+              <div id="dg-list" class="cs" style="margin-bottom:10px">点击「一键诊断」秒级检查代码、配置、日志和训练 shard；也可安全生成独立调优配置（不覆盖原 yaml）。</div>
+              <div class="acts" style="flex-wrap:wrap">
+                <button class="btn btn-s" onclick="loadTrainDiagnosis(true)">一键诊断</button>
+                <button class="btn btn-s" onclick="run('diagnose_bottleneck',{stage:v('tr-stage')})">终端运行完整诊断</button>
+                <button class="btn btn-p" onclick="run('diagnose_bottleneck',{stage:v('tr-stage'),write_config:'configs/train_distill_tuned.yaml'})">生成调优配置</button>
+              </div>
+            </div>
+            <div class="grid2">
+              <div class="card">
+                <div class="ch">
+                  <div>
+                    <h3 class="ct">启动 / 续训蒸馏模型</h3>
+                    <div class="cs">GPU 互斥锁保护，防止双开 OOM</div>
+                  </div>
+                </div>
+                <div class="row">
+                  <div class="field"><label class="fl">训练阶段</label><select id="tr-stage" onchange="loadTrainAcceptance()">
+                      <option value="stage1">stage1（短序列主训）</option>
+                      <option value="stage2">stage2（长序列微调）</option>
+                    </select></div>
+                  <div class="field"><label class="fl">指定权重续训（可选）</label><input id="tr-resume" list="dl-ckpt"
+                      type="text" placeholder="留空自动续 latest.pt"></div>
+                </div>
+                <div class="alert a-info" id="train-hint">读取 <code>configs/train_distill.yaml</code>。点击“停止任务”发送 SIGTERM
+                  并保存 <code>latest.pt</code>。</div>
+                <div class="acts"><button class="btn btn-s" onclick="prev('train_distill')">预览命令</button><button
+                    class="btn btn-p" onclick="run('train_distill')">启动训练</button></div>
+              </div>
+              <div class="card">
+                <div class="ch">
+                  <h3 class="ct">已有权重 Checkpoints</h3>
+                </div>
+                <ul class="list" id="ckpt-list"></ul>
+              </div>
+            </div>
+          </section>
+
+          <!-- CHECK -->
+          <section id="tab-check" class="tab">
+            <div class="grid2">
+              <div class="card">
+                <div class="ch">
+                  <div>
+                    <h3 class="ct">原始 GT vs 教师伪值校验</h3>
+                    <div class="cs">Sim(3) 对齐 + 切片映射 + HTML 可视化报告</div>
+                  </div>
+                </div>
+                <div class="field"><label class="fl">教师输出（留空=全部；切片组已聚合为 base）</label><input id="ck-seq"
+                    list="dl-teacher" type="text" placeholder="留空校验全部，或点选/输入 base"></div>
+                <div class="row">
+                  <div class="field"><label class="fl">报告目录名</label><input id="ck-name" type="text"
+                      placeholder="teacher_vs_gt_p1001"></div>
+                  <div class="field"><label class="fl">抽样帧（0=全量）</label><input id="ck-sample" type="number" value="0">
+                  </div>
+                </div>
+                <div class="field"><label class="fl">整段与切片并存时</label><select id="ck-prefer">
+                    <option value="auto">自动选最新 (auto)</option>
+                    <option value="slices">优先切片组 (slices)</option>
+                    <option value="full">优先整段 (full)</option>
+                  </select></div>
+                <div class="field"><label class="fl">显式 GT 目录（可选）</label><input id="ck-gtdir" type="text"
+                    placeholder="自动匹配失败时填写"></div>
+                <div class="acts"><button class="btn btn-s" onclick="prev('check_teacher_gt')">预览命令</button><button
+                    class="btn btn-p" onclick="run('check_teacher_gt')">执行并生成报告</button></div>
+              </div>
+              <div class="card">
+                <div class="ch">
+                  <div>
+                    <h3 class="ct">已有报告（点击下方内嵌预览）</h3>
+                  </div>
+                </div>
+                <ul class="list" id="report-list"></ul>
+                <div class="acts l" style="margin-top:11px">
+                  <select id="rr-lang" style="width:140px">
+                    <option value="auto">语言: auto</option>
+                    <option value="zh">中文 zh</option>
+                    <option value="en">英文 en</option>
+                  </select>
+                  <button class="btn btn-s btn-sm" onclick="run('render_report')">离线重绘 scripts/reports</button>
+                </div>
+              </div>
+            </div>
+            <div class="card" id="rv-card" style="display:none">
+              <div class="ch">
+                <h3 class="ct">报告预览：<code id="rv-title"></code></h3><a id="rv-open" target="_blank"
+                  class="btn btn-s btn-sm">新窗口打开</a>
+              </div>
+              <div class="preview"><iframe id="rv-frame" sandbox="allow-same-origin"></iframe></div>
+            </div>
+          </section>
+
+          <!-- INFER -->
+          <section id="tab-infer" class="tab">
+            <div class="grid2">
+              <div class="card">
+                <div class="ch">
+                  <div>
+                    <h3 class="ct">4.1 单视频里程计</h3>
+                    <div class="cs"><code>video_to_odometry.py</code> / <code>auto_odometry.py</code></div>
+                  </div>
+                </div>
+                <div class="field"><label class="fl">视频文件</label><input id="vo-vid" list="dl-vid" type="text"
+                    placeholder="data/videos/seq_1002.mp4"></div>
+                <div class="field"><label class="fl">模型权重</label><input id="vo-ckpt" list="dl-ckpt" type="text"
+                    placeholder="outputs/gct_small_vo_v1/stage1/best.pt"></div>
+                <div class="row">
+                  <div class="field"><label class="fl">输入源</label><select id="vo-src">
+                      <option value="images">images（纯交付）</option>
+                      <option value="auto">auto</option>
+                      <option value="shard">shard</option>
+                    </select></div>
+                  <div class="field"><label class="fl">模式</label><select id="vo-mode">
+                      <option value="incremental">incremental</option>
+                      <option value="window">window</option>
+                    </select></div>
+                  <div class="field"><label class="fl">FPS</label><input id="vo-fps" type="number" step="0.5"
+                      value="10"></div>
+                  <div class="field"><label class="fl">分段上限帧</label><input id="vo-ms" type="text" placeholder="读 yaml">
+                  </div>
+                </div>
+                <div class="toggles">
+                  <label class="chk"><input type="checkbox" id="vo-base">base_link</label>
+                  <label class="chk"><input type="checkbox" id="vo-kfg">静止冻结 KV</label>
+                  <label class="chk"><input type="checkbox" id="vo-ov">重抽帧</label>
+                  <label class="chk"><input type="checkbox" id="vo-skipt">跳过教师</label>
+                  <label class="chk"><input type="checkbox" id="vo-dry">dry-run</label>
+                </div>
+                <div class="acts"><button class="btn btn-s" onclick="prev('video_odom')">预览命令</button><button
+                    class="btn btn-s" onclick="run('auto_odom')">教师+模型</button><button class="btn btn-p"
+                    onclick="run('video_odom')">开始推理</button></div>
+              </div>
+              <div class="card">
+                <div class="ch">
+                  <div>
+                    <h3 class="ct">4.2 测试源三步图与 SE(3) 评测</h3>
+                    <div class="cs">1=GT 真值 · 2=模型单图 · 3=路线图对比</div>
+                  </div>
+                </div>
+                <div class="row">
+                  <div class="field"><label class="fl">测试源名</label><input id="pr-src" list="dl-test" type="text"
+                      placeholder="tg_abandonedcable_diff_p1001"></div>
+                  <div class="field"><label class="fl">权重</label><input id="pr-ckpt" list="dl-ckpt" type="text"
+                      placeholder="outputs/.../best.pt"></div>
+                </div>
+                <div class="field"><label class="fl">教师轨迹 npz（可选，三线图 --teacher）</label><input id="pr-teacher" list="dl-shard" type="text"
+                    placeholder="data/processed/tg_abandonedcable_diff_p1001_teacher.npz"></div>
+                <div class="toggles"><label class="chk"><input type="checkbox" id="pr-rerun">模型单图强制重跑 (--rerun)</label>
+                </div>
+                <div class="acts" style="margin-bottom:14px">
+                  <button class="btn btn-s btn-sm" onclick="run('plot_gt')">1. 导出 GT</button>
+                  <button class="btn btn-s btn-sm" onclick="run('plot_model')">2. 模型单图</button>
+                  <button class="btn btn-p btn-sm" onclick="run('plot_route')">3. 路线图</button>
+                </div>
+                <div class="row">
+                  <div class="field"><label class="fl">预测 npz</label><input id="ev-pred" type="text"
+                      placeholder="outputs/eval/pred.npz"></div>
+                  <div class="field"><label class="fl">GT npz</label><input id="ev-gt" type="text"
+                      placeholder="outputs/eval/pred_gt.npz"></div>
+                </div>
+                <div class="acts"><button class="btn btn-p" onclick="run('eval_se3')">SE(3) 评测</button></div>
+              </div>
+            </div>
+            <div class="card">
+              <div class="ch">
+                <h3 class="ct">最近轨迹图</h3>
+              </div>
+              <ul class="list" id="plot-list"></ul>
+              <div class="preview" id="plot-box" style="display:none"><img id="plot-img" alt="轨迹图"></div>
+            </div>
+          </section>
+
+          <!-- CONFIG -->
+          <section id="tab-cfg" class="tab">
+            <div class="card">
+              <div class="ch">
+                <div>
+                  <h3 class="ct">相机标定与默认配置</h3>
+                  <div class="cs"><code>configs/camera_calib.yaml</code>（保存自动备份 .yaml.bak）</div>
+                </div>
+              </div>
+              <div id="cfg-banner"></div>
+              <div class="row">
+                <div class="field"><label class="fl">宽 width</label><input id="cf-w" type="number"></div>
+                <div class="field"><label class="fl">高 height</label><input id="cf-h" type="number"></div>
+                <div class="field"><label class="fl">档位 profile</label><select id="cf-prof">
+                    <option value="fast">fast (336×196)</option>
+                    <option value="balanced">balanced (448×252)</option>
+                    <option value="high">high (504×280)</option>
+                    <option value="ultra">ultra (672×392)</option>
+                  </select></div>
+              </div>
+              <div class="row">
+                <div class="field"><label class="fl">fx</label><input id="cf-fx" type="number" step="0.1"></div>
+                <div class="field"><label class="fl">fy</label><input id="cf-fy" type="number" step="0.1"></div>
+                <div class="field"><label class="fl">cx</label><input id="cf-cx" type="number" step="0.1"></div>
+                <div class="field"><label class="fl">cy</label><input id="cf-cy" type="number" step="0.1"></div>
+              </div>
+              <div class="row">
+                <div class="field"><label class="fl">尺度微调 scale_factor</label><input id="cf-sf" type="number"
+                    step="0.01" value="1.0"></div>
+                <div class="field"><label class="fl">分段重锚定上限 max_segment_frames (0=自动)</label><input id="cf-ms"
+                    type="number" step="1" value="0"></div>
+              </div>
+              <div class="acts"><button class="btn btn-p" onclick="saveCalib()">保存配置</button></div>
+            </div>
+          </section>
+        </div>
+      </main>
+
+      <!-- RESIZABLE DOCKED CONSOLE -->
+      <div class="console collapsed" id="console">
+        <div class="resizer" id="con-resizer" title="上下拖动调整高度（双击放大/还原）"></div>
+        <div class="chead">
+          <strong style="color:#fff">任务控制台</strong>
+          <span class="chead-cmd" id="con-cmd">就绪</span>
+          <button class="btn btn-dark btn-sm" onclick="copyText(lastCmd)">复制</button>
+          <button class="btn btn-dark btn-sm" id="btn-max" onclick="toggleMax()">大屏</button>
+          <button class="btn btn-d btn-sm" id="btn-stop" style="display:none" onclick="stopSelected()">停止</button>
+          <button class="btn btn-dark btn-sm" onclick="toggleConsole()">收起</button>
+        </div>
+        <div class="cbody">
+          <div class="jlist" id="jlist"></div>
+          <pre class="jlog" id="jlog">点击任意按钮运行任务，这里实时显示日志。可拖动上方横条调整终端高度。</pre>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- REMOTE ACCESS MODAL -->
+  <div class="modal-bg" id="ssh-modal" onclick="if(event.target===this)this.classList.remove('open')">
+    <div class="modal">
+      <h3>远程服务器访问指引（3 种方式）</h3>
+      <div class="alert a-ok"><strong>方式一（推荐）：VS Code Remote-SSH 自动转发</strong><br>运行
+        <code>python scripts/webui/backend/server.py</code> 后，在底部 <b>PORTS</b> 面板点击 <code>8765</code> 旁的地球图标即可打开。
+      </div>
+      <div class="alert a-info"><strong>方式二：普通终端 SSH 端口转发</strong><br>本机新开终端运行（保持不关），然后浏览器打开
+        <code>http://127.0.0.1:8765</code>：<br><code id="ssh-cmd"
+          style="display:inline-block;margin-top:5px;padding:3px 7px;background:#fff">ssh -N -L 8765:127.0.0.1:8765 user@服务器IP</code>
+      </div>
+      <div class="alert a-warn">
+        <strong>方式三：内网直连（仅限可信局域网，勿暴露公网）</strong><br>服务器启动：<code>python scripts/webui/backend/server.py --host 0.0.0.0 --port 8765</code><br>浏览器直接访问：<code>http://服务器IP:8765</code>（需防火墙放行端口）。
+      </div>
+      <div class="acts"><button class="btn btn-s" onclick="copyText($('ssh-cmd').textContent)">复制 SSH 命令</button><button
+          class="btn btn-p" onclick="$('ssh-modal').classList.remove('open')">关闭</button></div>
+    </div>
+  </div>
+
+  <div class="toast" id="toast"></div>
+  <datalist id="dl-tg"></datalist><datalist id="dl-ckpt"></datalist><datalist id="dl-vid"></datalist><datalist
+    id="dl-test"></datalist><datalist id="dl-teacher"></datalist><datalist id="dl-shard"></datalist>
+
+  <script src="/static/app.js" defer></script>
+</body>
+
+</html>

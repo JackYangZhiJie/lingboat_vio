@@ -1,0 +1,76 @@
+# GCT-Small-VO Model Configuration (Single Checkpoint, Multi-Resolution)
+model:
+  name: "gct_small_vo"
+
+  # Multi-resolution profiles (H, W) — all divisible by patch_size=14
+  # Training samples randomly across profiles; deployment picks one static profile.
+  resolution_profiles:
+    fast: [196, 336]       # 24x14 patches (~22 GFLOPs)
+    balanced: [252, 448]   # 32x18 patches (~31 GFLOPs, default)
+    high: [280, 504]       # 36x20 patches (~38 GFLOPs, near LingBot-Map 518)
+    ultra: [392, 672]      # 48x28 patches (~75 GFLOPs)
+  default_profile: "balanced"
+
+  # Input channels: [R, G, B, rx, ry] (5-channel normalized camera ray map)
+  in_chans: 5
+
+  # Visual Backbone: DINOv2 ViT-S/14 with 4 register tokens (Apache-2.0)
+  backbone:
+    type: "dinov2_vits14_reg"
+    pretrained_path: "weights/dinov2_vits14_reg4_pretrain.pth"
+    patch_size: 14
+    embed_dim: 384
+    num_heads: 6           # head_dim = 64 (matches LingBot-Map 3D Video RoPE)
+    num_register_tokens: 4
+    # XFeat-inspired optional lightweight high-frequency conv bypass (<1.5 GFLOPs)
+    enable_highfreq_bypass: true
+    highfreq_channels: 64
+    # Adaptive spatial pooling before GCA -> constant 12x8 = 96 spatial tokens
+    gca_grid_hw: [8, 12]
+
+  # Streaming Geometric Context Aggregator (8 alternating Frame + Global GCA layers)
+  aggregator:
+    depth: 8
+    embed_dim: 384
+    num_heads: 6
+    mlp_ratio: 4.0
+    qk_norm: true
+    init_values: 0.01
+    selected_idx: [1, 3, 5, 7]
+    num_special_tokens: 6  # 1 camera + 4 register + 1 scale/anchor
+    enable_3d_rope: true
+    max_frame_num: 1024
+    # 位置编码（docs/01 §3.3）：帧内 2D RoPE + 跨帧 3D Video RoPE
+    # fhw_dim 之和必须等于 head_dim = embed_dim / num_heads = 64
+    rope:
+      frame_2d: true
+      video_3d: true
+      fhw_dim: [20, 22, 22]
+      max_frames: 1024
+
+  # Three-tier streaming KV memory (fixed ring-buffer capacity = 5112 slots, ~60 MiB FP16)
+  memory:
+    anchor_frames: 4       # 4 * 102 = 408 slots (never evicted)
+    local_window: 16       # 16 * 102 = 1632 slots (FIFO ring buffer)
+    traj_memory: 512       # 512 * 6 = 3072 slots (special tokens only + 3D RoPE)
+
+  # Camera Pose Head: 9D Metric C2W = [tx, ty, tz (meters), rot6d (6D continuous)]
+  camera_head:
+    dim_in: 768            # 2 * embed_dim (concat frame + global)
+    trunk_depth: 4
+    num_heads: 12          # head_dim = 64
+    num_iterations: 2
+    pose_repr: "c2w_t3_rot6d"
+
+  # Lightweight Metric Depth & Confidence Head (runs on keyframes only, ~10 Hz)
+  depth_head:
+    enabled: true
+    dim_in: 768
+    features: 64
+    out_stride: 4
+
+  # Training-only distillation projector (discarded at export/inference)
+  distill_projector:
+    enabled: true
+    student_dim: 768
+    teacher_dim: 2048
