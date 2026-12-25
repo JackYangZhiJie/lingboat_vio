@@ -535,6 +535,7 @@ class GCTSmallVO(nn.Module):
         local_window: Optional[int] = None,
         run_depth: bool = True,
         depth_out_hw: Optional[Tuple[int, int]] = None,
+        run_distill: bool = True,
     ) -> Dict[str, torch.Tensor | List[torch.Tensor]]:
         """Forward pass on a training or validation clip [B, S, 5, H, W]."""
         B, S, _, H, W = images_5ch.shape
@@ -554,7 +555,8 @@ class GCTSmallVO(nn.Module):
                 S, P, self.cfg.anchor_frames, win, self.cfg.num_special_tokens, device=images_5ch.device
             )
 
-        selected_feats: List[torch.Tensor] = []
+        last_selected = max(self.cfg.selected_idx) if self.cfg.selected_idx else (self.cfg.depth - 1)
+        last_feat: Optional[torch.Tensor] = None
 
         # --- positional encodings (docs/01 §3.3) ------------------------------
         gh, gw = self.cfg.gca_grid_hw
@@ -617,10 +619,10 @@ class GCTSmallVO(nn.Module):
             g_inter = x_global.view(B, S, P, self.cfg.embed_dim)
             tokens = g_inter
 
-            if i in self.cfg.selected_idx:
-                selected_feats.append(torch.cat([f_inter, g_inter], dim=-1))
+            if i == last_selected:
+                last_feat = torch.cat([f_inter, g_inter], dim=-1)
 
-        last_feat = selected_feats[-1]  # [B, S, P, 768]
+        assert last_feat is not None  # [B, S, P, 768]
         cam_tokens = last_feat[:, :, 0]  # [B, S, 768]
         special_feats = last_feat[:, :, : self.cfg.num_special_tokens]  # [B, S, 6, 768]
         spatial_feats = last_feat[:, :, self.cfg.num_special_tokens :]  # [B, S, 96, 768]
@@ -641,7 +643,7 @@ class GCTSmallVO(nn.Module):
             outputs["depth"] = depth
             outputs["depth_conf"] = depth_conf
 
-        if self.training and self.distill_proj is not None:
+        if run_distill and self.training and self.distill_proj is not None:
             outputs["student_special_proj"] = self.distill_proj(special_feats)
 
         return outputs

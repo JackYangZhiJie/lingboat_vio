@@ -39,6 +39,7 @@ from torch.utils.data import DataLoader, Subset
 from lingbot_mono_vo.data.dataset import (
     FoldbackSequenceDataset,
     ShardStickyBatchSampler,
+    clear_shard_cache,
     missing_training_keys,
     read_manifest_paths,
 )
@@ -510,16 +511,26 @@ def vram_fraction(max_vram_gb: float, total_bytes: int) -> float:
 OOM_CHUNK_FLOOR = 4
 
 
-def oom_chunk_backoff(chunk: int, floor: int = OOM_CHUNK_FLOOR) -> int:
+def oom_chunk_backoff(chunk: int, floor: int = OOM_CHUNK_FLOOR, flat_frames: Optional[int] = None) -> int:
     """Chunk size after a CUDA OOM: ~30% smaller, never below ``floor``.
 
     Gradient checkpointing recomputes one chunk during backward, so shrinking
-    the chunk lowers the peak almost linearly. A chunk that already OOMed is
-    recorded as a per-bucket ceiling and never retried blindly.
+    the chunk lowers the peak almost linearly. When ``flat_frames`` is supplied
+    and ``chunk >= flat_frames`` (checkpointing was inactive), back off from
+    ``flat_frames`` so the very first retry immediately enables checkpointing.
     """
-    if chunk <= floor:
+    base = min(chunk, flat_frames) if (flat_frames is not None and flat_frames > 0) else chunk
+    if base <= floor:
         return floor
-    return max(floor, int(chunk * 0.7))
+    backed = max(floor, int(base * 0.7))
+    if flat_frames is not None and flat_frames > floor and backed >= flat_frames:
+        backed = max(floor, flat_frames - 1)
+    return backed
+
+
+def resume_sampler_epoch(start_step: int, refresh_every: int) -> int:
+    """Derive sampler epoch from ``start_step`` so resumed runs do not replay epoch 0."""
+    return max(0, int(start_step)) // max(1, int(refresh_every))
 
 
 def micro_group_choices(grad_accum: int) -> tuple[int, ...]:
@@ -741,12 +752,14 @@ def evaluate(
                 if i >= max_batches:
                     break
                 batch = {k: v.to(device, non_blocking=True) for k, v in batch.items()}
-                outputs = model(batch["images_5ch"], run_depth=True)
+                outputs = model(batch["images_5ch"], run_depth=True, run_distill=False)
                 losses = criterion(outputs, batch)
                 for k, v in losses.items():
                     totals[k] = totals.get(k, 0.0) + float(v)
                 n += 1
     finally:
+        # Release the ~1 GiB decompressed validation shard pinned in main-process RAM.
+        clear_shard_cache()
         if was_training:
             model.train()
     return {k: v / max(n, 1) for k, v in totals.items()}
@@ -1089,6 +1102,15 @@ def _train(args: argparse.Namespace) -> int:
             f"仅在 step_peak < {memory_target_ratio:.0%}×cap 时增长；OOM 自动回退重试"
         )
 
+    seed = int(train_cfg.get("experiment", {}).get("seed", 42))
+    random.seed(seed + start_step)
+    torch.manual_seed(seed + start_step)
+    if device.type == "cuda":
+        torch.cuda.manual_seed_all(seed + start_step)
+
+    refresh_every = int(train_cfg["data"].get("curriculum_refresh_steps", 200))
+    run_distill = float(train_cfg["loss"].get("lambda_token_distill", 0.0)) > 0.0
+
     dataset = FoldbackSequenceDataset(
         manifest_path=train_cfg["data"]["train_manifest"],
         seq_len=stage_cfg["seq_len_start"],
@@ -1096,7 +1118,7 @@ def _train(args: argparse.Namespace) -> int:
         strides=train_cfg["data"]["foldback_strides"],
         is_train=True,
         augment_cfg=train_cfg["data"].get("augmentation"),
-        seed=int(train_cfg.get("experiment", {}).get("seed", 42)),
+        seed=seed,
     )
     train_batch_size = int(stage_cfg["batch_size"])
     num_workers = int(train_cfg["hardware"]["num_workers"])
@@ -1111,8 +1133,10 @@ def _train(args: argparse.Namespace) -> int:
         num_workers=num_workers,
         samples_per_shard=samples_per_shard,
         shuffle=True,
-        seed=int(train_cfg.get("experiment", {}).get("seed", 42)),
+        seed=seed,
     )
+    # Advance sampler epoch on resume so Colab reconnects do not replay epoch 0's shards.
+    train_sampler._epoch = resume_sampler_epoch(start_step, refresh_every)
     loader_kwargs: dict[str, Any] = {
         "batch_sampler": train_sampler,
         "num_workers": num_workers,
@@ -1220,7 +1244,6 @@ def _train(args: argparse.Namespace) -> int:
     # `set_curriculum` on every micro-step has no effect once the workers are
     # spawned. Refresh the curriculum AND the iterator together at a coarse
     # interval so the progressive sequence-length schedule actually takes effect.
-    refresh_every = int(train_cfg["data"].get("curriculum_refresh_steps", 200))
     log_every = max(1, int(train_cfg["checkpointing"].get("log_every_steps", 25)))
     # 恢复训练时从任意 step 开始，直接套用该 step 的 curriculum，而不是先跑
     # 最多 refresh_every-1 步的 seq_len_start（否则看起来像显存/吞吐异常）。
@@ -1246,6 +1269,7 @@ def _train(args: argparse.Namespace) -> int:
     global_peak_bytes = 0
     floor_oom_streak = 0
     skipped_steps = 0
+    nonfinite_steps = 0
     worker_restarts = 0
     grow_every = max(10, int(train_cfg["data"].get("memory_grow_every_steps", 50)))
 
@@ -1304,7 +1328,7 @@ def _train(args: argparse.Namespace) -> int:
             break
         if _confirm_stop_request():
             break
-        if step % refresh_every == 0:
+        if step % refresh_every == 0 and step != start_step:
             cur_seq_len = curriculum_seq_len(
                 step, total_steps, int(stage_cfg["seq_len_start"]), int(stage_cfg["seq_len_end"])
             )
@@ -1335,21 +1359,42 @@ def _train(args: argparse.Namespace) -> int:
             outputs = None
             loss = None
             try:
+                nonfinite_micro = False
                 for _ in range(fwd_calls):
                     batch = collate_groups([next_train_batch() for _ in range(cur_group)])
                     batch = {k: v.to(device, non_blocking=True) for k, v in batch.items()}
                     local_win = random.randint(win_lo, win_hi)
 
                     with torch.amp.autocast("cuda", enabled=(device.type == "cuda"), dtype=dtype):
-                        outputs = model(batch["images_5ch"], local_window=local_win, run_depth=True)
+                        outputs = model(
+                            batch["images_5ch"],
+                            local_window=local_win,
+                            run_depth=True,
+                            run_distill=run_distill,
+                        )
                         losses = criterion(outputs, batch)
                         loss = losses["loss_total"] / fwd_calls
+
+                    if not torch.isfinite(loss):
+                        nonfinite_micro = True
+                        break
 
                     if scaler.is_enabled():
                         scaler.scale(loss).backward()
                     else:
                         loss.backward()
                     accum_loss += float(loss.item())
+
+                if nonfinite_micro:
+                    optimizer.zero_grad(set_to_none=True)
+                    nonfinite_steps += 1
+                    skipped_steps += 1
+                    step_completed = True
+                    print(
+                        f"[warn] step={step} 检测到非有限 loss ({loss})：已跳过本 step（不更新参数，"
+                        f"累计 nonfinite={nonfinite_steps}），防止权重被污染为 NaN"
+                    )
+                    continue
 
                 scale_lr = cosine_warmup_lr_scale(
                     step + 1, total_steps, warmup_steps, min_lr_ratio=min_lr_ratio
@@ -1358,7 +1403,17 @@ def _train(args: argparse.Namespace) -> int:
                     pg["lr"] = base_lr * scale_lr
                 if scaler.is_enabled():
                     scaler.unscale_(optimizer)
-                torch.nn.utils.clip_grad_norm_(model.parameters(), max_norm=1.0)
+                grad_norm = torch.nn.utils.clip_grad_norm_(model.parameters(), max_norm=1.0)
+                if not scaler.is_enabled() and not torch.isfinite(grad_norm):
+                    optimizer.zero_grad(set_to_none=True)
+                    nonfinite_steps += 1
+                    skipped_steps += 1
+                    step_completed = True
+                    print(
+                        f"[warn] step={step} 检测到非有限梯度范数 (grad_norm={grad_norm})："
+                        f"已跳过本 step（不更新参数，累计 nonfinite={nonfinite_steps}）"
+                    )
+                    continue
                 if scaler.is_enabled():
                     scaler.step(optimizer)
                     scaler.update()
@@ -1414,10 +1469,12 @@ def _train(args: argparse.Namespace) -> int:
                         f"micro-group {group_used}->{new_group}，empty_cache 后重试本 step"
                     )
                     continue
-                new_chunk = oom_chunk_backoff(chunk_used)
+                flat_frames = int(stage_cfg["batch_size"]) * group_used * cur_seq_len
+                new_chunk = oom_chunk_backoff(chunk_used, flat_frames=flat_frames)
                 if new_chunk < chunk_used:
                     chunk_ceiling[key] = min(
-                        chunk_ceiling.get(key, chunk_used - 1), chunk_used - 1
+                        chunk_ceiling.get(key, chunk_used - 1),
+                        min(chunk_used, flat_frames) - 1 if flat_frames > 1 else chunk_used - 1,
                     )
                     cur_chunk = new_chunk
                     chunk_cur[key] = new_chunk
@@ -1516,6 +1573,7 @@ def _train(args: argparse.Namespace) -> int:
                 gpu_info = ""
             oom_info = f" oom={oom_events}" if oom_events else ""
             skip_info = f" skip={skipped_steps}" if skipped_steps else ""
+            nan_info = f" nan={nonfinite_steps}" if nonfinite_steps else ""
             abs_loss = losses.get("loss_abs_pose")
             rel_loss = losses.get("loss_rel_pose")
             print(
@@ -1525,7 +1583,7 @@ def _train(args: argparse.Namespace) -> int:
                 f"abs={float(abs_loss) if abs_loss is not None else float('nan'):.4f} "
                 f"rel={float(rel_loss) if rel_loss is not None else float('nan'):.4f} "
                 f"| {sec_per_step:.2f}s/step wait={wait_pct:.0f}% "
-                f"eta={remain / 3600:.1f}h{gpu_info}{oom_info}{skip_info}"
+                f"eta={remain / 3600:.1f}h{gpu_info}{oom_info}{skip_info}{nan_info}"
             )
             _write_state(
                 out_dir,
@@ -1539,6 +1597,7 @@ def _train(args: argparse.Namespace) -> int:
                 micro_group=cur_group,
                 oom_events=oom_events,
                 skipped_steps=skipped_steps,
+                nonfinite_steps=nonfinite_steps,
                 loss=round(accum_loss, 4),
                 gpu_peak_gb=(round(global_peak_bytes / 1e9, 2) if device.type == "cuda" else None),
                 gpu_step_peak_gb=(round(step_peak_gb, 2) if step_peak_gb is not None else None),

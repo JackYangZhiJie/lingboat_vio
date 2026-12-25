@@ -327,3 +327,56 @@ def test_resolve_amp_dtype_and_scaler_handles_bf16_and_t4_fp16(monkeypatch) -> N
     fp_dtype, fp_scaler = mod.resolve_amp_dtype_and_scaler(torch.device("cuda"), "fp16")
     assert fp_dtype == torch.float16
     assert fp_scaler.is_enabled() is True
+
+
+def test_oom_chunk_backoff_activates_checkpoint_when_chunk_exceeds_flat_frames() -> None:
+    td = _load()
+    # A100 chunk=205 with flat_frames=128 (uncheckpointed): first backoff must drop < 128!
+    new_chunk = td.oom_chunk_backoff(205, flat_frames=128)
+    assert new_chunk < 128
+    assert new_chunk >= td.OOM_CHUNK_FLOOR
+
+
+def test_resume_sampler_epoch_advances_with_start_step() -> None:
+    td = _load()
+    assert td.resume_sampler_epoch(0, 1000) == 0
+    assert td.resume_sampler_epoch(9062, 1000) == 9
+    assert td.resume_sampler_epoch(20000, 1000) == 20
+
+
+def test_model_skips_distill_proj_and_loss_gates_zero_lambda() -> None:
+    import torch
+    from lingbot_mono_vo.data.dataset import _SHARD_CACHE, clear_shard_cache
+    from lingbot_mono_vo.losses.vo_loss import CompositeVOLoss, VOLossConfig
+    from lingbot_mono_vo.models.gct_small_vo import GCTSmallVO, GCTSmallVOConfig
+
+    cfg = GCTSmallVOConfig(
+        embed_dim=64,
+        num_heads=4,
+        depth=2,
+        selected_idx=[0, 1],
+        gca_grid_hw=(4, 6),
+        camera_trunk_depth=1,
+        rope_fhw_dim=(4, 6, 6),
+    )
+    model = GCTSmallVO(cfg)
+    model.train()
+    x = torch.randn(1, 4, 5, 56, 84)
+    out_off = model(x, run_depth=False, run_distill=False)
+    assert "student_special_proj" not in out_off
+    out_on = model(x, run_depth=False, run_distill=True)
+    assert "student_special_proj" in out_on
+
+    # Zero lambda_token_distill must not emit loss_token_distill even if teacher_special exists
+    crit = CompositeVOLoss(VOLossConfig(lambda_token_distill=0.0))
+    batch = {
+        "pose_c2w_metric": torch.eye(4).unsqueeze(0).unsqueeze(0).repeat(1, 4, 1, 1),
+        "teacher_special": torch.randn(1, 4, 6, cfg.teacher_dim),
+        "scale_valid": torch.tensor([True]),
+    }
+    losses = crit(out_on, batch)
+    assert "loss_token_distill" not in losses
+
+    _SHARD_CACHE["dummy"] = {}
+    clear_shard_cache()
+    assert len(_SHARD_CACHE) == 0

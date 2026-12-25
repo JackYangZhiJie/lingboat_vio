@@ -197,7 +197,11 @@ class CompositeVOLoss(nn.Module):
             total = total + self.cfg.lambda_depth * l_depth
             metrics["loss_depth"] = l_depth.detach()
 
-        if "student_special_proj" in outputs and "teacher_special" in batch:
+        if (
+            self.cfg.lambda_token_distill > 0.0
+            and "student_special_proj" in outputs
+            and "teacher_special" in batch
+        ):
             stu = F.normalize(outputs["student_special_proj"].float(), dim=-1)
             tea = F.normalize(batch["teacher_special"].detach().float(), dim=-1)
             l_tok = (1.0 - (stu * tea).sum(dim=-1)).mean()

@@ -175,6 +175,11 @@ _SHARD_CACHE_MAX = max(0, int(os.environ.get("LINGBOT_SHARD_CACHE", "1")))
 _SHARD_CACHE: "OrderedDict[str, Dict[str, Any]]" = OrderedDict()
 
 
+def clear_shard_cache() -> None:
+    """Release cached decompressed shards in the current process (e.g. after validation)."""
+    _SHARD_CACHE.clear()
+
+
 def _load_shard_cached(path: Union[str, Path]) -> Dict[str, Any]:
     """Load a shard, keeping the most recently used one in memory.
 
