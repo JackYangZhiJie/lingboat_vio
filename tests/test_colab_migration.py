@@ -205,6 +205,27 @@ def test_colab_fetch_datasets_resume_and_manifests(tmp_path: Path) -> None:
     assert json.loads((proc / "val_manifest.json").read_text())["sequences"] == ["tg_scenea_p1.npz", "tg_scenea_p2.npz"]
 
 
+def test_colab_fetch_datasets_tum_cmd_passes_camera_and_seq(tmp_path: Path) -> None:
+    mod = _load_script("scripts/ops/deploy/colab_fetch_datasets.py", "colab_fetch_datasets")
+    entry_360 = {
+        "name": "freiburg2_pioneer_360",
+        "folder": "rgbd_dataset_freiburg2_pioneer_360",
+        "shards": ["tum_pioneer_360.npz"],
+    }
+    entry_office = {
+        "name": "freiburg3_long_office_household",
+        "folder": "rgbd_dataset_freiburg3_long_office_household",
+        "shards": ["tum_long_office_household.npz"],
+    }
+    cmd1 = mod.build_converter_cmd("tum", entry_360, tmp_path / "s1", tmp_path / "out")
+    assert "--camera" in cmd1 and cmd1[cmd1.index("--camera") + 1] == "freiburg2"
+    assert "--seq" in cmd1 and cmd1[cmd1.index("--seq") + 1] == "tum_pioneer_360"
+
+    cmd2 = mod.build_converter_cmd("tum", entry_office, tmp_path / "s2", tmp_path / "out")
+    assert "--camera" in cmd2 and cmd2[cmd2.index("--camera") + 1] == "freiburg3"
+    assert "--seq" in cmd2 and cmd2[cmd2.index("--seq") + 1] == "tum_long_office_household"
+
+
 def test_colab_download_notebook_is_valid_json() -> None:
     nb_path = REPO_ROOT / "notebooks" / "colab_download_datasets.ipynb"
     assert nb_path.is_file()
@@ -212,5 +233,5 @@ def test_colab_download_notebook_is_valid_json() -> None:
     assert nb["nbformat"] == 4
     joined = "\n".join("".join(c.get("source", [])) for c in nb["cells"])
     assert "colab_fetch_datasets.py" in joined
-    assert "HF_HUB_ENABLE_HF_TRANSFER=1" in joined
+    assert "HF_XET_HIGH_PERFORMANCE=1" in joined
     assert "https://github.com/JackYangZhiJie/lingboat_vio.git" in joined

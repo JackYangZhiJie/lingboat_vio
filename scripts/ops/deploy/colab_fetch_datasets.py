@@ -164,7 +164,10 @@ def download_tum_sequence(entry: Dict[str, Any], work_dir: Path, retries: int = 
                         f.write(chunk)
             os.replace(tmp_path, tgz_path)
             with tarfile.open(tgz_path, "r:gz") as tf:
-                tf.extractall(seq_work)
+                if sys.version_info >= (3, 12):
+                    tf.extractall(seq_work, filter="data")
+                else:
+                    tf.extractall(seq_work)
             tgz_path.unlink(missing_ok=True)
             return seq_work / entry["folder"]
         except Exception as exc:  # noqa: BLE001
@@ -175,17 +178,24 @@ def download_tum_sequence(entry: Dict[str, Any], work_dir: Path, retries: int = 
     raise RuntimeError(f"Failed to download/extract TUM {entry['name']}: {last_exc}")
 
 
-def convert_sequence(
+def infer_tum_camera(name_or_folder: str) -> str:
+    """Infer official TUM intrinsics preset (freiburg1/2/3) from sequence name/folder."""
+    lower = name_or_folder.lower()
+    for cam in ("freiburg1", "freiburg2", "freiburg3"):
+        if cam in lower:
+            return cam
+    raise ValueError(f"Cannot infer TUM camera preset from {name_or_folder!r}")
+
+
+def build_converter_cmd(
     kind: str,
     entry: Dict[str, Any],
     seq_dir: Path,
     shard_out_dir: Path,
     frames_per_shard: int = 600,
-) -> List[Path]:
-    """Run existing converter script on ``seq_dir`` and verify all expected shards."""
-    shard_out_dir.mkdir(parents=True, exist_ok=True)
+) -> List[str]:
     if kind == "tartanground":
-        cmd = [
+        return [
             sys.executable,
             str(REPO_ROOT / "scripts" / "dataset" / "convert" / "convert_tartan_gt.py"),
             "--seq-dir",
@@ -198,18 +208,35 @@ def convert_sequence(
             str(frames_per_shard),
             "--overwrite",
         ]
-    elif kind == "tum":
-        cmd = [
+    if kind == "tum":
+        seq_stem = Path(entry["shards"][0]).stem
+        camera = entry.get("camera") or infer_tum_camera(entry.get("folder") or entry.get("name", ""))
+        return [
             sys.executable,
             str(REPO_ROOT / "scripts" / "dataset" / "convert" / "convert_tum.py"),
             "--seq-dir",
             str(seq_dir),
+            "--seq",
+            seq_stem,
+            "--camera",
+            camera,
             "--out-dir",
             str(shard_out_dir),
             "--overwrite",
         ]
-    else:
-        raise ValueError(f"Unknown dataset kind: {kind}")
+    raise ValueError(f"Unknown dataset kind: {kind}")
+
+
+def convert_sequence(
+    kind: str,
+    entry: Dict[str, Any],
+    seq_dir: Path,
+    shard_out_dir: Path,
+    frames_per_shard: int = 600,
+) -> List[Path]:
+    """Run existing converter script on ``seq_dir`` and verify all expected shards."""
+    shard_out_dir.mkdir(parents=True, exist_ok=True)
+    cmd = build_converter_cmd(kind, entry, seq_dir, shard_out_dir, frames_per_shard=frames_per_shard)
 
     proc = subprocess.run(cmd, cwd=str(REPO_ROOT), capture_output=True, text=True)
     if proc.returncode != 0:
