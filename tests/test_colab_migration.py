@@ -114,6 +114,11 @@ def test_colab_notebook_is_valid_and_uses_auto_resume_without_resume_flag() -> N
     # Critical regression guard: passing --resume resets optimizer & start_step to 0!
     assert "--resume" not in train_cmd
 
+    all_code = "\n".join(code_cells)
+    assert "REQUIRE_EXISTING_CKPT = True" in all_code
+    assert "check_mtime=True" in all_code
+    assert '"fetch", "--depth", "1", auth_url' in all_code
+
 
 def test_prepare_colab_bundle_inspects_synthetic_source_root(tmp_path: Path) -> None:
     mod = _load_script("scripts/ops/deploy/prepare_colab_bundle.py", "prepare_colab_bundle")
