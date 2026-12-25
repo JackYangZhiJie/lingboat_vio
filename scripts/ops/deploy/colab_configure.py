@@ -130,7 +130,9 @@ def choose_num_workers(ram_gb: float, has_cuda: bool) -> int:
         return 2
     if ram_gb < 64.0:
         return 4
-    return 6
+    if ram_gb < 120.0:
+        return 6
+    return 8
 
 
 def select_colab_tier(profile: HardwareProfile) -> Dict[str, Any]:
@@ -184,15 +186,17 @@ def select_colab_tier(profile: HardwareProfile) -> Dict[str, Any]:
             "precision": "bf16",
             "use_flex_attention": flex_ok,
             "use_compiled_flex_attention": flex_ok,
-            "max_vram_gb": 72,
+            "max_vram_gb": 74,
             "num_workers": workers,
             "pin_memory": True,
+            "prefetch_factor": 3,
+            "memory_target_ratio": 0.88,
             "stage1_batch_size": 4,
             "stage1_grad_accum_steps": 2,
-            "stage1_chunk": 160,
+            "stage1_chunk": 256,
             "stage2_batch_size": 4,
             "stage2_grad_accum_steps": 2,
-            "stage2_chunk": 96,
+            "stage2_chunk": 160,
             "save_every_steps": 500,
             "keep_last_k": 2,
         }
@@ -207,12 +211,14 @@ def select_colab_tier(profile: HardwareProfile) -> Dict[str, Any]:
             "max_vram_gb": 36,
             "num_workers": workers,
             "pin_memory": True,
+            "prefetch_factor": 3,
+            "memory_target_ratio": 0.88,
             "stage1_batch_size": 4,
             "stage1_grad_accum_steps": 2,
-            "stage1_chunk": 128,
+            "stage1_chunk": 160,
             "stage2_batch_size": 2,
             "stage2_grad_accum_steps": 4,
-            "stage2_chunk": 48,
+            "stage2_chunk": 96,
             "save_every_steps": 500,
             "keep_last_k": 2,
         }
@@ -278,7 +284,9 @@ def build_colab_config(
     hw["num_workers"] = tier["num_workers"]
     hw["pin_memory"] = tier["pin_memory"]
 
-    cfg["data"]["prefetch_factor"] = 2
+    cfg["data"]["prefetch_factor"] = int(tier.get("prefetch_factor", 2))
+    if "memory_target_ratio" in tier:
+        cfg["data"]["memory_target_ratio"] = float(tier["memory_target_ratio"])
     if data_dir is not None:
         dd = Path(data_dir).as_posix().rstrip("/")
         cfg["data"]["train_manifest"] = f"{dd}/train_manifest.json"

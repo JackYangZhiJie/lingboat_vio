@@ -934,7 +934,20 @@ def _train(args: argparse.Namespace) -> int:
             print(f"[warn] 同步目录不可创建 ({sync_dir}: {exc})，将仅保存至本地 {out_dir}")
             sync_dir = None
     if device.type == "cuda":
-        print(f"[amp ] dtype={dtype} grad_scaler={'on' if scaler.is_enabled() else 'off'}")
+        torch.backends.cudnn.benchmark = True
+        props = torch.cuda.get_device_properties(0)
+        if int(props.major) >= 8:
+            torch.backends.cuda.matmul.allow_tf32 = True
+            torch.backends.cudnn.allow_tf32 = True
+            try:
+                torch.set_float32_matmul_precision("high")
+            except Exception:  # noqa: BLE001
+                pass
+        print(
+            f"[amp ] gpu={props.name} (sm_{props.major}{props.minor}) "
+            f"dtype={dtype} grad_scaler={'on' if scaler.is_enabled() else 'off'} "
+            f"tf32={'on' if int(props.major) >= 8 else 'off'}"
+        )
 
     vram_cap_bytes: Optional[int] = None
     if device.type == "cuda":

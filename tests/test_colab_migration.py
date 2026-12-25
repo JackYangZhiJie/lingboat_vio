@@ -38,12 +38,12 @@ def _make_shard(path: Path) -> None:
 
 
 @pytest.mark.parametrize(
-    "gpu,vram,cc,ram,expected_tier,expected_prec,expected_flex,expected_workers,expected_s2_bs",
+    "gpu,vram,cc,ram,expected_tier,expected_prec,expected_flex,expected_workers,expected_s2_bs,expected_s2_chunk",
     [
-        ("Tesla T4", 15.0, "7.5", 12.7, "t4_16g", "fp16", False, 2, 1),
-        ("NVIDIA L4", 22.5, "8.9", 53.0, "l4_24g", "bf16", True, 4, 1),
-        ("NVIDIA A100-SXM4-40GB", 40.0, "8.0", 83.5, "a100_40g", "bf16", True, 6, 2),
-        ("NVIDIA A100-SXM4-80GB", 80.0, "8.0", 167.0, "a100_80g", "bf16", True, 6, 4),
+        ("Tesla T4", 15.0, "7.5", 12.7, "t4_16g", "fp16", False, 2, 1, 12),
+        ("NVIDIA L4", 22.5, "8.9", 53.0, "l4_24g", "bf16", True, 4, 1, 28),
+        ("NVIDIA A100-SXM4-40GB", 40.0, "8.0", 83.5, "a100_40g", "bf16", True, 6, 2, 96),
+        ("NVIDIA A100-SXM4-80GB", 80.0, "8.0", 167.0, "a100_80g", "bf16", True, 8, 4, 160),
     ],
 )
 def test_colab_configure_tiers_keep_effective_batch_8(
@@ -56,6 +56,7 @@ def test_colab_configure_tiers_keep_effective_batch_8(
     expected_flex: bool,
     expected_workers: int,
     expected_s2_bs: int,
+    expected_s2_chunk: int,
 ) -> None:
     mod = _load_script("scripts/ops/deploy/colab_configure.py", "colab_configure")
     base_cfg = yaml.safe_load((REPO_ROOT / "configs" / "train_distill.yaml").read_text(encoding="utf-8"))
@@ -74,6 +75,7 @@ def test_colab_configure_tiers_keep_effective_batch_8(
     assert cfg["hardware"]["use_compiled_flex_attention"] is expected_flex
     assert cfg["hardware"]["num_workers"] == expected_workers
     assert cfg["curriculum"]["stage2"]["batch_size"] == expected_s2_bs
+    assert cfg["curriculum"]["stage2"]["backbone_frame_chunk_size"] == expected_s2_chunk
     # Effective batch must stay strictly 8 across all GPU tiers for Stage 2 resume parity
     assert cfg["curriculum"]["stage2"]["batch_size"] * cfg["curriculum"]["stage2"]["grad_accum_steps"] == 8
     assert cfg["curriculum"]["stage1"]["batch_size"] * cfg["curriculum"]["stage1"]["grad_accum_steps"] == 8
@@ -224,6 +226,16 @@ def test_colab_fetch_datasets_tum_cmd_passes_camera_and_seq(tmp_path: Path) -> N
     cmd2 = mod.build_converter_cmd("tum", entry_office, tmp_path / "s2", tmp_path / "out")
     assert "--camera" in cmd2 and cmd2[cmd2.index("--camera") + 1] == "freiburg3"
     assert "--seq" in cmd2 and cmd2[cmd2.index("--seq") + 1] == "tum_long_office_household"
+
+
+def test_static_a100_yaml_preset_is_valid() -> None:
+    cfg = yaml.safe_load((REPO_ROOT / "configs" / "train_distill_a100.yaml").read_text(encoding="utf-8"))
+    assert cfg["hardware"]["precision"] == "bf16"
+    assert cfg["hardware"]["use_compiled_flex_attention"] is True
+    assert cfg["hardware"]["max_vram_gb"] == 36
+    assert cfg["curriculum"]["stage2"]["batch_size"] * cfg["curriculum"]["stage2"]["grad_accum_steps"] == 8
+    assert cfg["curriculum"]["stage2"]["backbone_frame_chunk_size"] == 96
+    assert cfg["checkpointing"]["auto_resume"] is True
 
 
 def test_colab_download_notebook_is_valid_json() -> None:

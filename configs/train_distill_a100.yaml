@@ -1,0 +1,94 @@
+# Training & Knowledge Distillation Configuration (Tuned for Google Colab A100 40GB / 80GB)
+# 注：notebooks/colab_train_stage2.ipynb 的 Cell 5 会根据实际分配到 40GB 还是 80GB A100
+# 自动生成更精细的 configs/train_distill_colab.yaml；本文件也可直接通过 --train-config 使用。
+experiment:
+  name: "gct_small_vo_v1"
+  output_dir: "outputs/gct_small_vo_v1"
+  seed: 42
+
+hardware:
+  precision: "bf16"
+  use_flex_attention: true
+  use_compiled_flex_attention: true
+  use_gradient_checkpoint: true
+  # A100 40GB 安全高吞吐默认值（A100 80GB 由 colab_configure.py 自动升至 160）
+  backbone_frame_chunk_size: 96
+  max_vram_gb: 36
+  num_workers: 6
+  pin_memory: true
+
+data:
+  train_manifest: "data/processed/train_manifest.json"
+  val_manifest: "data/processed/val_manifest.json"
+  curriculum_refresh_steps: 1000
+  samples_per_shard: 256
+  prefetch_factor: 3
+  train_resolutions:
+    - [196, 336]
+    - [252, 448]
+    - [280, 504]
+  foldback_strides: [1, 2, 3, 4]
+  adaptive_chunk_by_resolution: true
+  chunk_reference_hw: [280, 504]
+  adaptive_micro_batch: true
+  memory_target_ratio: 0.88
+  memory_grow_every_steps: 50
+  augmentation:
+    co_jitter_prob: 0.3
+    color_jitter_prob: 0.9
+    motion_blur_prob: 0.25
+    motion_blur_kernel_range: [5, 11]
+    inplane_roll_deg: 5.0
+
+loss:
+  lambda_abs_pose: 1.0
+  lambda_rel_pose: 2.0
+  lambda_rel_trans: 1.0
+  pure_rot_trans_weight: 3.0
+  pure_rot_thresh_m: 0.01
+  lambda_depth: 0.5
+  max_depth_m: 50.0
+  use_log_depth: true
+  lambda_token_distill: 0.0
+  iter_weights: [0.5, 1.0]
+
+curriculum:
+  stage1:
+    steps: 40000
+    seq_len_start: 16
+    seq_len_end: 32
+    local_window_range: [8, 16]
+    batch_size: 4
+    grad_accum_steps: 2
+    backbone_frame_chunk_size: 160
+    use_gradient_checkpoint: true
+    lr_backbone: 5.0e-5
+    lr_other: 2.0e-4
+    weight_decay: 0.05
+    warmup_ratio: 0.05
+    min_lr_ratio: 0.01
+  stage2:
+    steps: 60000
+    seq_len_start: 32
+    seq_len_end: 128
+    local_window_range: [8, 16]
+    # 2 x 4 = 8，与本地 RTX 5070 Ti (1 x 8) 有效 batch 数学完全等价，
+    # 且大显存下 adaptive_micro_batch 在短中序列会自动升组跑满 TensorCore；
+    # 若后期 seq_len -> 128 触顶，OOM 自愈会平滑降档，绝不崩进程。
+    batch_size: 2
+    grad_accum_steps: 4
+    backbone_frame_chunk_size: 96
+    use_gradient_checkpoint: true
+    lr_backbone: 2.0e-5
+    lr_other: 1.0e-4
+    weight_decay: 0.05
+    warmup_ratio: 0.05
+    min_lr_ratio: 0.01
+
+checkpointing:
+  log_every_steps: 25
+  save_every_steps: 500
+  val_every_steps: 500
+  val_batches: 16
+  keep_last_k: 2
+  auto_resume: true
