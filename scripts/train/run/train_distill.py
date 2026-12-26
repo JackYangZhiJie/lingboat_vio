@@ -43,8 +43,10 @@ from lingbot_mono_vo.data.dataset import (
     missing_training_keys,
     read_manifest_paths,
 )
+from lingbot_mono_vo.losses.relvo_loss import RelVOCompositeLoss, RelVOLossConfig
 from lingbot_mono_vo.losses.vo_loss import CompositeVOLoss, VOLossConfig
 from lingbot_mono_vo.models.gct_small_vo import GCTSmallVO, GCTSmallVOConfig
+from lingbot_mono_vo.models.relvo_e2e import RelVOConfig, RelVOE2E
 
 REPO_ROOT = Path(__file__).resolve().parents[3]
 _STATE_PATH: Optional[Path] = None
@@ -688,15 +690,49 @@ def cosine_warmup_lr_scale(
     return ratio + (1.0 - ratio) * cosine
 
 
-def build_model_from_yaml(model_cfg: Dict[str, Any], train_cfg: Dict[str, Any]) -> GCTSmallVO:
+def build_model_from_yaml(
+    model_cfg: Dict[str, Any], train_cfg: Dict[str, Any]
+) -> torch.nn.Module:
     m = model_cfg["model"]
+    arch = str(m.get("name", "gct_small_vo")).strip().lower()
+    hw = train_cfg["hardware"]
+
+    if arch == "relvo_e2e":
+        bb = m.get("backbone", {}) or {}
+        corr = m.get("correlation", {}) or {}
+        temp = m.get("temporal", {}) or {}
+        dep = m.get("depth_head", {}) or {}
+        rel_cfg = RelVOConfig(
+            in_chans=int(m.get("in_chans", 5)),
+            patch_size=int(bb.get("patch_size", 14)),
+            stem_channels=tuple(int(c) for c in corr.get("stem_channels", [48, 96, 128])),  # type: ignore[arg-type]
+            corr_dim=int(corr.get("corr_dim", 128)),
+            ctx_dim=int(corr.get("ctx_dim", 64)),
+            corr_radius_coarse=int(corr.get("radius_coarse", 4)),
+            corr_radius_fine=int(corr.get("radius_fine", 2)),
+            enable_derotation_refiner=bool(corr.get("enable_derotation_refiner", True)),
+            scale_backbone=str(bb.get("scale_backbone", "dinov2")),
+            embed_dim=int(bb.get("embed_dim", 384)),
+            scale_grid_hw=tuple(int(v) for v in bb.get("scale_grid_hw", [8, 12])),  # type: ignore[arg-type]
+            freeze_dino_blocks=int(bb.get("freeze_dino_blocks", 0)),
+            motion_dim=int(temp.get("motion_dim", 384)),
+            temporal_depth=int(temp.get("depth", 4)),
+            temporal_heads=int(temp.get("num_heads", 6)),
+            temporal_window=int(temp.get("window", 8)),
+            mlp_ratio=float(temp.get("mlp_ratio", 4.0)),
+            enable_depth_head=bool(dep.get("enabled", True)),
+            depth_features=int(dep.get("features", 64)),
+            use_gradient_checkpoint=bool(hw.get("use_gradient_checkpoint", False)),
+            backbone_frame_chunk_size=int(hw.get("backbone_frame_chunk_size", 64)),
+        )
+        return RelVOE2E(rel_cfg, pretrained_dino_path=bb.get("pretrained_path"))
+
     bb = m["backbone"]
     agg = m["aggregator"]
     mem = m["memory"]
     cam = m["camera_head"]
     dep = m["depth_head"]
     dis = m["distill_projector"]
-    hw = train_cfg["hardware"]
     rope_cfg = agg.get("rope", {}) or {}
 
     cfg = GCTSmallVOConfig(
@@ -729,6 +765,45 @@ def build_model_from_yaml(model_cfg: Dict[str, Any], train_cfg: Dict[str, Any]) 
         rope_max_frames=int(rope_cfg.get("max_frames", 1024)),
     )
     return GCTSmallVO(cfg, pretrained_dino_path=bb.get("pretrained_path"))
+
+
+def build_loss_from_yaml(
+    model_cfg: Dict[str, Any], train_cfg: Dict[str, Any]
+) -> torch.nn.Module:
+    arch = str(model_cfg["model"].get("name", "gct_small_vo")).strip().lower()
+    lcfg = train_cfg["loss"]
+    if arch == "relvo_e2e":
+        rel_loss_cfg = RelVOLossConfig(
+            w_rot=float(lcfg.get("w_rot", 15.0)),
+            w_so3_vec=float(lcfg.get("w_so3_vec", 5.0)),
+            w_coarse_rot=float(lcfg.get("w_coarse_rot", 5.0)),
+            w_trans=float(lcfg.get("w_trans", 1.0)),
+            w_trans_dir=float(lcfg.get("w_trans_dir", 0.25)),
+            horizons=[int(h) for h in lcfg.get("horizons", [1, 2, 4, 8])],
+            horizon_weights=[float(w) for w in lcfg.get("horizon_weights", [1.0, 0.7, 0.5, 0.35])],
+            pure_rot_trans_weight=float(lcfg.get("pure_rot_trans_weight", 5.0)),
+            pure_rot_thresh_m=float(lcfg.get("pure_rot_thresh_m", 0.015)),
+            trans_huber_delta=float(lcfg.get("trans_huber_delta", 0.05)),
+            lambda_depth=float(lcfg.get("lambda_depth", 0.4)),
+            max_depth_m=float(lcfg.get("max_depth_m", 50.0)),
+            use_log_depth=bool(lcfg.get("use_log_depth", True)),
+        )
+        return RelVOCompositeLoss(rel_loss_cfg)
+
+    loss_cfg = VOLossConfig(
+        lambda_abs_pose=lcfg["lambda_abs_pose"],
+        lambda_rel_pose=lcfg["lambda_rel_pose"],
+        lambda_rel_trans=lcfg["lambda_rel_trans"],
+        pure_rot_trans_weight=lcfg["pure_rot_trans_weight"],
+        pure_rot_thresh_m=lcfg["pure_rot_thresh_m"],
+        lambda_depth=lcfg["lambda_depth"],
+        max_depth_m=float(lcfg.get("max_depth_m", 50.0)),
+        use_log_depth=bool(lcfg.get("use_log_depth", True)),
+        lambda_token_distill=lcfg["lambda_token_distill"],
+        local_window=model_cfg["model"]["memory"]["local_window"],
+        iter_weights=lcfg["iter_weights"],
+    )
+    return CompositeVOLoss(loss_cfg)
 
 
 def evaluate(
@@ -868,8 +943,12 @@ def _train(args: argparse.Namespace) -> int:
     # Un-compiled FlexAttention materialises the full LxL score matrix; warn before
     # a long-sequence stage silently blows up VRAM on 16 GB cards.
     hw_cfg = train_cfg["hardware"]
-    if hw_cfg.get("use_flex_attention") and not hw_cfg.get("use_compiled_flex_attention"):
-        _m = model_cfg["model"]
+    _m = model_cfg["model"]
+    if (
+        str(_m.get("name", "gct_small_vo")).strip().lower() == "gct_small_vo"
+        and hw_cfg.get("use_flex_attention")
+        and not hw_cfg.get("use_compiled_flex_attention")
+    ):
         tok_per_frame = int(_m["aggregator"]["num_special_tokens"]) + int(
             _m["backbone"]["gca_grid_hw"][0]
         ) * int(_m["backbone"]["gca_grid_hw"][1])
@@ -988,20 +1067,11 @@ def _train(args: argparse.Namespace) -> int:
                 )
 
     model = build_model_from_yaml(model_cfg, train_cfg).to(device)
-    loss_cfg = VOLossConfig(
-        lambda_abs_pose=train_cfg["loss"]["lambda_abs_pose"],
-        lambda_rel_pose=train_cfg["loss"]["lambda_rel_pose"],
-        lambda_rel_trans=train_cfg["loss"]["lambda_rel_trans"],
-        pure_rot_trans_weight=train_cfg["loss"]["pure_rot_trans_weight"],
-        pure_rot_thresh_m=train_cfg["loss"]["pure_rot_thresh_m"],
-        lambda_depth=train_cfg["loss"]["lambda_depth"],
-        max_depth_m=float(train_cfg["loss"].get("max_depth_m", 50.0)),
-        use_log_depth=bool(train_cfg["loss"].get("use_log_depth", True)),
-        lambda_token_distill=train_cfg["loss"]["lambda_token_distill"],
-        local_window=model_cfg["model"]["memory"]["local_window"],
-        iter_weights=train_cfg["loss"]["iter_weights"],
-    )
-    criterion = CompositeVOLoss(loss_cfg)
+    if "freeze_dino_blocks" in stage_cfg and hasattr(model.backbone, "set_frozen_dino_blocks"):
+        n_freeze = int(stage_cfg["freeze_dino_blocks"])
+        model.backbone.set_frozen_dino_blocks(n_freeze)  # type: ignore[operator]
+        print(f"[backbone] Stage {args.stage}: frozen first {n_freeze} DINOv2 blocks")
+    criterion = build_loss_from_yaml(model_cfg, train_cfg)
 
     backbone_params = list(model.backbone.parameters())
     backbone_ids = {id(p) for p in backbone_params}
@@ -1064,7 +1134,7 @@ def _train(args: argparse.Namespace) -> int:
         train_cfg["data"].get("chunk_reference_hw")
         or max(res_buckets, key=lambda hw: hw[0] * hw[1])
     )
-    patch_size = int(model_cfg["model"]["backbone"]["patch_size"])
+    patch_size = int(model_cfg["model"].get("backbone", {}).get("patch_size", 14))
 
     def target_chunk_for(hw: tuple[int, int]) -> int:
         return (
@@ -1234,7 +1304,7 @@ def _train(args: argparse.Namespace) -> int:
         error=None,
         traceback_tail=None,
     )
-    win_lo, win_hi = stage_cfg["local_window_range"]
+    win_lo, win_hi = stage_cfg.get("local_window_range", [8, 8])
     model.train()
 
     step = start_step
@@ -1576,12 +1646,14 @@ def _train(args: argparse.Namespace) -> int:
             nan_info = f" nan={nonfinite_steps}" if nonfinite_steps else ""
             abs_loss = losses.get("loss_abs_pose")
             rel_loss = losses.get("loss_rel_pose")
+            rot_deg_val = losses.get("loss_rot_deg")
+            rot_deg_str = f" rot={float(rot_deg_val):.2f}deg" if rot_deg_val is not None else ""
             print(
                 f"[{args.stage}] step={step}/{total_steps} seq={cur_seq_len} hw={cur_hw} "
                 f"ckpt_chunk={cur_chunk} group={cur_group} "
                 f"loss={accum_loss:.4f} "
                 f"abs={float(abs_loss) if abs_loss is not None else float('nan'):.4f} "
-                f"rel={float(rel_loss) if rel_loss is not None else float('nan'):.4f} "
+                f"rel={float(rel_loss) if rel_loss is not None else float('nan'):.4f}{rot_deg_str} "
                 f"| {sec_per_step:.2f}s/step wait={wait_pct:.0f}% "
                 f"eta={remain / 3600:.1f}h{gpu_info}{oom_info}{skip_info}{nan_info}"
             )
@@ -1646,10 +1718,13 @@ def _train(args: argparse.Namespace) -> int:
                         out_dir / "best.pt",
                     )
                     sync_artifacts(out_dir, sync_dir, ("best.pt", "run_state.json"), log_path=_LOG_PATH)
+                val_rot_str = (
+                    f" rot={metrics['loss_rot_deg']:.2f}deg" if "loss_rot_deg" in metrics else ""
+                )
                 print(
                     f"[val] step={step} loss={cur:.4f} "
                     f"abs={metrics.get('loss_abs_pose', float('nan')):.4f} "
-                    f"rel={metrics.get('loss_rel_pose', float('nan')):.4f} "
+                    f"rel={metrics.get('loss_rel_pose', float('nan')):.4f}{val_rot_str} "
                     f"depth={metrics.get('loss_depth', float('nan')):.4f} "
                     f"best={best_val:.4f}{tag}"
                 )

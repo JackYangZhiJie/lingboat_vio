@@ -1,0 +1,45 @@
+# RelVO-E2E Model Configuration (Pure Monocular, IMU-Free, Frame-to-Frame End-to-End VO)
+model:
+  name: "relvo_e2e"
+
+  # Multi-resolution profiles (H, W) — all divisible by patch_size=14 and 4
+  resolution_profiles:
+    fast: [196, 336]
+    balanced: [252, 448]
+    high: [280, 504]
+  default_profile: "balanced"
+
+  # Input channels: [R, G, B, rx, ry] (5-channel normalized camera ray map)
+  in_chans: 5
+
+  # Stream 1: High-resolution GroupNorm CNN + 2-Stage Differentiable Neural Correlation & Derotation
+  correlation:
+    stem_channels: [48, 96, 128]
+    corr_dim: 128
+    ctx_dim: 64
+    radius_coarse: 4                 # 9x9 at 1/8 (~1.6 deg/cell) & 1/16 (up to +-26 deg/frame)
+    radius_fine: 2                   # 5x5 at 1/8 after Stage-1 homography derotation
+    enable_derotation_refiner: true
+
+  # Stream 2: Metric Scale & Scene Context Backbone (DINOv2-ViT-S/14, Apache-2.0)
+  backbone:
+    scale_backbone: "dinov2"         # "dinov2" (~34M total) or "cnn_lite" (~15M lightweight edge)
+    pretrained_path: "weights/dinov2_vits14_reg4_pretrain.pth"
+    patch_size: 14
+    embed_dim: 384
+    scale_grid_hw: [8, 12]
+    freeze_dino_blocks: 0            # overridden per curriculum stage if desired
+
+  # Causal Local-Window Temporal Motion Refiner (no frame-0 anchor, shift-invariant relative bias)
+  temporal:
+    motion_dim: 384
+    depth: 4
+    num_heads: 6
+    window: 8                        # attends over last 8 frame-to-frame transitions (O(1) KV cache)
+    mlp_ratio: 4.0
+
+  # Training-time auxiliary metric depth head (anchors monocular scale to meters; optional at inference)
+  depth_head:
+    enabled: true
+    features: 64
+    out_stride: 4

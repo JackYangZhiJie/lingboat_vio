@@ -161,7 +161,8 @@ class StreamingVO:
         self._last_intr: Optional[np.ndarray] = None
         self.forwards: int = 0                       # window forwards (perf counter)
         self.segments: int = 1
-        self._state = None                           # incremental mode only
+        self._state = None                           # incremental mode only (GCTSmallVO)
+        self._rel_state = None                       # O(1) frame-to-frame state (RelVOE2E)
         self._seg_first: Optional[np.ndarray] = None
         self._seg_origin: Optional[np.ndarray] = None
         self._pending: List[int] = []                # incremental: global ids awaiting processing
@@ -276,6 +277,8 @@ class StreamingVO:
     # --------------------------------------------------------------------- API
     def push_encoded(self, frame_5ch: torch.Tensor) -> int:
         """Append an already preprocessed ``[5,H,W]`` frame; returns poses emitted."""
+        if getattr(self.model, "is_relative_vo", False):
+            return self._push_relative_vo(frame_5ch)
         if self.cfg.mode == "incremental":
             return self._push_incremental(frame_5ch)
         t = self._n
@@ -291,6 +294,8 @@ class StreamingVO:
 
     def flush(self) -> int:
         """Emit the frames still pending at the end of a stream."""
+        if getattr(self.model, "is_relative_vo", False):
+            return 0
         if self.cfg.mode == "incremental":
             if not self._pending:
                 return 0
@@ -299,6 +304,74 @@ class StreamingVO:
         if end < len(self._poses):
             return 0
         return self._emit_until(end)
+
+    @torch.no_grad()
+    def _push_relative_vo(self, frame_5ch: torch.Tensor) -> int:
+        """O(1) anchor-free relative VO streaming step for :class:`RelVOE2E`."""
+        if self._rel_state is None:
+            self._rel_state = self.model.new_stream_state()  # type: ignore[operator]
+        self._n += 1
+        is_first = self._rel_state.frames_seen == 0
+        defer_commit = bool(self.cfg.keyframe_gating and not is_first)
+
+        x = frame_5ch.unsqueeze(0).to(self.device, dtype=self.dtype)
+        with torch.autocast(
+            device_type=self.device.type, enabled=(self.device.type == "cuda"), dtype=self.dtype
+        ):
+            out = self.model.step_stream(  # type: ignore[operator]
+                self._rel_state,
+                x,
+                run_depth=bool(self.cfg.run_depth),
+                commit_state=not defer_commit,
+            )
+
+        delta_T_t = out["delta_T"]
+        assert isinstance(delta_T_t, torch.Tensor)
+        delta_T = delta_T_t.float().cpu().numpy().astype(np.float64)
+
+        if self._last_raw_world is None or not self._poses:
+            T_raw = np.eye(4, dtype=np.float64)
+        else:
+            T_raw = self._last_raw_world @ delta_T
+
+        if defer_commit:
+            # Preview motion relative to last committed keyframe before advancing state
+            s = self.effective_scale
+            delta_scaled = delta_T.copy()
+            delta_scaled[:3, 3] *= s
+            T_candidate = np.asarray(self._poses[-1], dtype=np.float64) @ delta_scaled
+            if self._is_keyframe_motion(T_candidate):
+                with torch.autocast(
+                    device_type=self.device.type,
+                    enabled=(self.device.type == "cuda"),
+                    dtype=self.dtype,
+                ):
+                    self.model.step_stream(  # type: ignore[operator]
+                        self._rel_state,
+                        x,
+                        run_depth=False,
+                        commit_state=True,
+                    )
+                T_world = self._append_scaled_world_pose(T_raw)
+                self._last_kf_pose = T_world.copy()
+                self._non_kf_gap = 0
+                self.keyframes_committed += 1
+            else:
+                # Stationary freeze: hold pose relative to frozen keyframe without drifting state
+                T_world = self._append_scaled_world_pose(T_raw)
+                self._non_kf_gap += 1
+        else:
+            T_world = self._append_scaled_world_pose(T_raw)
+            self._last_kf_pose = T_world.copy()
+            self._non_kf_gap = 0
+            self.keyframes_committed += 1
+
+        depth_t = out.get("depth")
+        if isinstance(depth_t, torch.Tensor):
+            self._last_depth = depth_t.float().cpu().numpy() * self.effective_scale
+
+        self.forwards += 1
+        return 1
 
     def run_frames(
         self,

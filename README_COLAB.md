@@ -47,9 +47,14 @@ git push -u origin main
    - `weights/dinov2_vits14_reg4_pretrain.pth`（`85 MB`）
    - `outputs/gct_small_vo_v1/stage2/{latest.pt,best.pt,run_state.json}`（约 `1.25 GB`）
 
-### 3. 在 Google Colab 启动续训
+### 3. 在 Google Colab 启动训练
 
-1. 在 Colab 打开 `notebooks/colab_train_stage2.ipynb`（可直接从 GitHub 导入或上传至 Drive 打开）。
+- **新一代 `RelVO-E2E`（推荐，纯端到端帧间相对位姿 + 两阶段去旋转神经相关体，专为机械狗原地自旋与 180° 急转设计）**：
+  - 直接在 Colab 打开 `notebooks/colab_train_relvo_e2e.ipynb`：
+    `https://colab.research.google.com/github/JackYangZhiJie/lingboat_vio/blob/main/notebooks/colab_train_relvo_e2e.ipynb`
+  - 复用 Google Drive 已有 137 个 `.npz` 分片与 `dinov2_vits14_reg4_pretrain.pth`，自动执行 `Stage 1 (20k) -> Stage 2 (30k)` 并独立保存在 `Drive/lingbot_mono_vo/outputs/relvo_e2e_v1/`（不覆盖 v1 断点）。
+- **旧版 v1 `GCT-Small-VO` Stage 2 续训**：
+  1. 在 Colab 打开 `notebooks/colab_train_stage2.ipynb`（可直接从 GitHub 导入或上传至 Drive 打开）。
 2. 在左侧钥匙图标 **Secrets** 中添加：
    - `GIT_REPO_URL`：`https://github.com/<你的用户名>/lingbot_mono_vo_colab.git`
    - `GIT_TOKEN`：私有仓库的 Personal Access Token（公开仓库可不填）

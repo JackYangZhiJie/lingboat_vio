@@ -368,7 +368,7 @@ def main() -> int:
         for stage in train_cfg.get("curriculum", {}).values()
         if isinstance(stage, dict) and "seq_len_end" in stage
     ]
-    if seq_caps and args.window > max(seq_caps):
+    if not getattr(model, "is_relative_vo", False) and seq_caps and args.window > max(seq_caps):
         print(
             f"[warn] window={args.window} exceeds every trained seq_len ({max(seq_caps)}); "
             f"the model will extrapolate beyond its curriculum"

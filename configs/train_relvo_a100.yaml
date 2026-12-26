@@ -1,0 +1,108 @@
+# RelVO-E2E Two-Stage Training Configuration (Tuned for Google Colab A100 40GB / 80GB)
+# Compatible with scripts/ops/deploy/colab_configure.py --base-config configs/train_relvo_a100.yaml
+experiment:
+  name: "relvo_e2e_v1"
+  output_dir: "outputs/relvo_e2e_v1"
+  seed: 42
+
+hardware:
+  precision: "bf16"
+  use_flex_attention: false
+  use_compiled_flex_attention: false
+  use_gradient_checkpoint: true
+  backbone_frame_chunk_size: 96
+  max_vram_gb: 36
+  num_workers: 6
+  pin_memory: true
+
+data:
+  train_manifest: "data/processed/train_manifest.json"
+  val_manifest: "data/processed/val_manifest.json"
+  curriculum_refresh_steps: 500
+  samples_per_shard: 256
+  prefetch_factor: 3
+  train_resolutions:
+    - [196, 336]
+    - [252, 448]
+    - [280, 504]
+  # Consecutive / 2x stride only (focuses capacity on crisp sub-degree frame-to-frame rotation)
+  foldback_strides: [1, 2]
+  adaptive_chunk_by_resolution: true
+  chunk_reference_hw: [280, 504]
+  adaptive_micro_batch: true
+  memory_target_ratio: 0.88
+  memory_grow_every_steps: 50
+  augmentation:
+    co_jitter_prob: 0.30
+    color_jitter_prob: 0.90
+    motion_blur_prob: 0.25
+    motion_blur_kernel_range: [5, 11]
+    inplane_roll_deg: 5.0
+    # Quadruped pure-spin + virtual fast-turn + hard-turn importance sampling
+    pure_rot_prob: 0.20
+    virtual_rot_aug_prob: 0.40
+    hard_turn_prob: 0.50
+    max_cum_yaw_deg: 22.0
+    max_step_yaw_deg: 10.0
+    max_gait_pitch_roll_deg: 2.5
+    pure_rot_zoom_range: [1.12, 1.28]
+
+loss:
+  w_rot: 15.0
+  w_so3_vec: 5.0
+  w_coarse_rot: 5.0
+  w_trans: 1.0
+  w_trans_dir: 0.25
+  horizons: [1, 2, 4, 8]
+  horizon_weights: [1.0, 0.7, 0.5, 0.35]
+  pure_rot_trans_weight: 5.0
+  pure_rot_thresh_m: 0.015
+  trans_huber_delta: 0.05
+  lambda_depth: 0.4
+  max_depth_m: 50.0
+  use_log_depth: true
+  lambda_token_distill: 0.0
+
+curriculum:
+  # Stage 1 (~1.5-2h on A100): freeze early DINOv2 blocks, rapidly train 2-stage derotation
+  # neural correlation, temporal refiner, and decoupled so(3) rotation / metric translation heads.
+  stage1:
+    steps: 20000
+    seq_len_start: 12
+    seq_len_end: 16
+    local_window_range: [8, 8]
+    freeze_dino_blocks: 8
+    batch_size: 4
+    grad_accum_steps: 2
+    backbone_frame_chunk_size: 128
+    use_gradient_checkpoint: true
+    lr_backbone: 3.0e-5
+    lr_other: 2.5e-4
+    weight_decay: 0.04
+    warmup_ratio: 0.05
+    min_lr_ratio: 0.02
+  # Stage 2 (~2.5-3.5h on A100): unfreeze full DINOv2, extend multi-horizon clip to 24 frames,
+  # jointly refine metric scale and multi-step rotation/translation drift suppression.
+  stage2:
+    steps: 30000
+    seq_len_start: 16
+    seq_len_end: 24
+    local_window_range: [8, 8]
+    freeze_dino_blocks: 0
+    batch_size: 4
+    grad_accum_steps: 2
+    backbone_frame_chunk_size: 96
+    use_gradient_checkpoint: true
+    lr_backbone: 2.0e-5
+    lr_other: 1.0e-4
+    weight_decay: 0.04
+    warmup_ratio: 0.05
+    min_lr_ratio: 0.01
+
+checkpointing:
+  log_every_steps: 25
+  save_every_steps: 500
+  val_every_steps: 500
+  val_batches: 16
+  keep_last_k: 2
+  auto_resume: true

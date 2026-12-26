@@ -465,6 +465,179 @@ def _motion_blur_kernel(length: int, angle_deg: float) -> np.ndarray:
     return k / total if total > 0 else k
 
 
+def _rodrigues_np(omega_rad: np.ndarray) -> np.ndarray:
+    """3-vector axis-angle (radians) -> 3x3 float64 rotation matrix."""
+    omega = np.asarray(omega_rad, dtype=np.float64).reshape(3)
+    theta = float(np.linalg.norm(omega))
+    if theta < 1e-10:
+        return np.eye(3, dtype=np.float64)
+    axis = omega / theta
+    x, y, z = axis
+    K = np.array([[0.0, -z, y], [z, 0.0, -x], [-y, x, 0.0]], dtype=np.float64)
+    return np.eye(3, dtype=np.float64) + math.sin(theta) * K + (1.0 - math.cos(theta)) * (K @ K)
+
+
+def warp_frame_pure_rotation_np(
+    image: np.ndarray,
+    depth: np.ndarray,
+    conf: np.ndarray,
+    intrinsics: Tuple[float, float, float, float],
+    R_aug: np.ndarray,
+    zoom: float = 1.0,
+) -> Tuple[np.ndarray, np.ndarray, np.ndarray, Tuple[float, float, float, float]]:
+    """Projectively exact pinhole homography warp for an in-place camera rotation ``R_aug``.
+
+    Rotating camera ``k`` about its optical centre so ``R'_k = R_k @ R_aug`` (``t'_k = t_k``)
+    maps destination ray ``p'_k`` to source ray ``p_k = R_aug @ p'_k``, inducing the depth-free
+    homography ``u_src ~ K_src @ R_aug @ inv(K_dst) @ u_dst`` and exact Z-depth scaling
+    ``Z'_dst = Z_src / (R_aug @ r'_dst)_z``.
+    """
+    h_in, w_in = image.shape[:2]
+    fx, fy, cx, cy = (float(v) for v in intrinsics)
+    fx_d, fy_d = fx * float(zoom), fy * float(zoom)
+    intr_dst = (fx_d, fy_d, cx, cy)
+
+    R = np.asarray(R_aug, dtype=np.float64).reshape(3, 3)
+    if np.allclose(R, np.eye(3), atol=1e-7) and abs(float(zoom) - 1.0) < 1e-6:
+        return image, depth, conf, intr_dst
+
+    K_src = np.array([[fx, 0.0, cx], [0.0, fy, cy], [0.0, 0.0, 1.0]], dtype=np.float64)
+    K_dst_inv = np.array(
+        [[1.0 / max(fx_d, 1e-4), 0.0, -cx / max(fx_d, 1e-4)],
+         [0.0, 1.0 / max(fy_d, 1e-4), -cy / max(fy_d, 1e-4)],
+         [0.0, 0.0, 1.0]],
+        dtype=np.float64,
+    )
+    H_dst_to_src = K_src @ R @ K_dst_inv
+
+    img_w = cv2.warpPerspective(
+        image,
+        H_dst_to_src,
+        (w_in, h_in),
+        flags=cv2.INTER_LINEAR | cv2.WARP_INVERSE_MAP,
+        borderMode=cv2.BORDER_REFLECT_101,
+    )
+
+    dh, dw = depth.shape[:2]
+    sx_d = dw / float(w_in)
+    sy_d = dh / float(h_in)
+    S_d = np.diag([sx_d, sy_d, 1.0])
+    S_d_inv = np.diag([1.0 / max(sx_d, 1e-6), 1.0 / max(sy_d, 1e-6), 1.0])
+    H_d = S_d @ H_dst_to_src @ S_d_inv
+
+    depth_w = cv2.warpPerspective(
+        depth.astype(np.float32),
+        H_d,
+        (dw, dh),
+        flags=cv2.INTER_NEAREST | cv2.WARP_INVERSE_MAP,
+        borderMode=cv2.BORDER_CONSTANT,
+        borderValue=0.0,
+    )
+    conf_w = cv2.warpPerspective(
+        conf.astype(np.float32),
+        H_d,
+        (dw, dh),
+        flags=cv2.INTER_NEAREST | cv2.WARP_INVERSE_MAP,
+        borderMode=cv2.BORDER_CONSTANT,
+        borderValue=0.0,
+    )
+
+    # Exact projective Z-foreshortening: Z'_k = Z_k / (R_aug @ [rx', ry', 1]^T)_z
+    u_d = (np.arange(dw, dtype=np.float32) / max(sx_d, 1e-6) - cx) / max(fx_d, 1e-4)
+    v_d = (np.arange(dh, dtype=np.float32) / max(sy_d, 1e-6) - cy) / max(fy_d, 1e-4)
+    qz = (
+        float(R[2, 0]) * u_d[None, :]
+        + float(R[2, 1]) * v_d[:, None]
+        + float(R[2, 2])
+    )
+    valid_q = (qz > 0.25) & (depth_w > 1e-3)
+    depth_out = np.where(valid_q, depth_w / np.maximum(qz, 0.25), 0.0).astype(np.float32)
+    conf_out = np.where(valid_q, conf_w, 0.0).astype(np.float32)
+    return img_w, depth_out, conf_out, intr_dst
+
+
+def sample_virtual_rotation_trajectory(
+    seq_len: int,
+    rng: np.random.Generator,
+    *,
+    max_cum_yaw_deg: float = 20.0,
+    max_step_yaw_deg: float = 9.0,
+    max_gait_pitch_roll_deg: float = 2.5,
+) -> np.ndarray:
+    """Generate a smooth S-frame virtual rotation trajectory ``R_aug`` [S, 3, 3] with ``R_aug[0] = I``.
+
+    Combines a smooth constant/accelerating yaw sweep (bounded inside ``[-max_cum_yaw_deg, +max_cum_yaw_deg]``
+    so pixels stay inside the source camera frustum) with quadruped gait pitch/roll oscillations.
+    """
+    if seq_len <= 1:
+        return np.eye(3, dtype=np.float64)[None]
+
+    # Pick a target net yaw sweep across the clip or an oscillating turn-and-return maneuver
+    mode = float(rng.random())
+    t_norm = np.linspace(0.0, 1.0, seq_len, dtype=np.float64)
+    max_net = min(float(max_cum_yaw_deg), float(max_step_yaw_deg) * max(1, seq_len - 1))
+    if mode < 0.65:
+        # Smooth S-curve or linear fast turn in one direction
+        target_yaw = float(rng.uniform(-max_net, max_net))
+        if abs(target_yaw) < 3.0:
+            target_yaw = math.copysign(min(max_net, 8.0), target_yaw if target_yaw != 0 else 1.0)
+        power = float(rng.uniform(0.8, 1.3))
+        yaw_deg = target_yaw * (t_norm ** power)
+    else:
+        # Quadruped look-left-then-right / turn reversal (0 at t=0, peak at mid-clip)
+        amp = float(rng.uniform(0.4 * max_cum_yaw_deg, max_cum_yaw_deg)) * (1.0 if rng.random() < 0.5 else -1.0)
+        freq = float(rng.uniform(0.5, 1.2))
+        yaw_deg = amp * np.sin(math.pi * freq * t_norm)
+
+    # Enforce per-step yaw rate ceiling
+    dyaw = np.clip(np.diff(yaw_deg), -max_step_yaw_deg, max_step_yaw_deg)
+    yaw_deg = np.concatenate([[0.0], np.cumsum(dyaw)])
+    yaw_deg = np.clip(yaw_deg, -max_cum_yaw_deg, max_cum_yaw_deg)
+
+    # Quadruped trotting pitch/roll oscillation (~1.5-3 Hz at 10 FPS -> period 3-7 frames)
+    gait_freq = float(rng.uniform(1.0, 2.5))
+    pitch_amp = float(rng.uniform(0.0, max_gait_pitch_roll_deg))
+    roll_amp = float(rng.uniform(0.0, max_gait_pitch_roll_deg))
+    phase_p = float(rng.uniform(0.0, 2.0 * math.pi))
+    phase_r = float(rng.uniform(0.0, 2.0 * math.pi))
+    pitch_deg = pitch_amp * (np.sin(2.0 * math.pi * gait_freq * t_norm + phase_p) - math.sin(phase_p))
+    roll_deg = roll_amp * (np.sin(2.0 * math.pi * gait_freq * t_norm + phase_r) - math.sin(phase_r))
+
+    rots = np.empty((seq_len, 3, 3), dtype=np.float64)
+    rots[0] = np.eye(3, dtype=np.float64)
+    for k in range(1, seq_len):
+        omega = np.radians([pitch_deg[k], yaw_deg[k], roll_deg[k]])
+        rots[k] = _rodrigues_np(omega)
+    return rots
+
+
+def _shard_turn_start_probs(data: Dict[str, Any], window: int = 16) -> Optional[np.ndarray]:
+    """Cached per-frame sampling probability emphasizing high-angular-velocity segments."""
+    cache_key = f"_turn_probs_w{int(window)}"
+    cached = data.get(cache_key)
+    if isinstance(cached, np.ndarray):
+        return cached
+    poses = data.get("pose_c2w_metric")
+    if poses is None or len(poses) < 3:
+        return None
+    p64 = np.asarray(poses, dtype=np.float64)
+    rel_R = np.einsum("nji,njk->nik", p64[:-1, :3, :3], p64[1:, :3, :3])
+    tr = rel_R[:, 0, 0] + rel_R[:, 1, 1] + rel_R[:, 2, 2]
+    drot = np.degrees(np.arccos(np.clip((tr - 1.0) * 0.5, -1.0, 1.0)))
+    # Smooth over a short horizon so start frames land right at/before sharp turns
+    k = max(1, min(int(window), len(drot)))
+    kernel = np.ones(k, dtype=np.float64) / float(k)
+    smoothed = np.convolve(np.pad(drot, (0, k - 1), mode="edge"), kernel, mode="valid")[: len(drot)]
+    weights = np.concatenate([smoothed, smoothed[-1:]])
+    weights = np.power(np.maximum(weights, 0.25), 2.0)
+    total = float(weights.sum())
+    if not np.isfinite(total) or total <= 0.0:
+        return None
+    probs = (weights / total).astype(np.float64)
+    data[cache_key] = probs
+    return probs
+
+
 def _roll_inverse_grid(
     roll_deg: float,
     height: int,
@@ -581,6 +754,13 @@ class FoldbackSequenceDataset(Dataset):
             "motion_blur_prob": 0.25,
             "motion_blur_kernel_range": (5, 11),
             "inplane_roll_deg": 5.0,
+            "pure_rot_prob": 0.0,
+            "virtual_rot_aug_prob": 0.0,
+            "hard_turn_prob": 0.0,
+            "max_cum_yaw_deg": 20.0,
+            "max_step_yaw_deg": 9.0,
+            "max_gait_pitch_roll_deg": 2.5,
+            "pure_rot_zoom_range": (1.12, 1.28),
             **(augment_cfg or {}),
         }
         self._check_target_hw()
@@ -642,6 +822,10 @@ class FoldbackSequenceDataset(Dataset):
         scale_valid = bool(np.asarray(data.get("scale_valid", True)).reshape(-1)[0])
 
         total = int(images.shape[0])
+        R_augs: Optional[np.ndarray] = None
+        rot_zoom = 1.0
+        clip_poses: Optional[np.ndarray] = None
+
         if not self.is_train and self.deterministic_eval:
             # Deterministic fixed-stride clip per validation shard so val_loss is
             # low-variance and strictly comparable across checkpoints.
@@ -653,9 +837,49 @@ class FoldbackSequenceDataset(Dataset):
             rng = eval_rng
         else:
             rng = self._get_rng()
-            idxs = foldback_sample_indices(
-                total, self.seq_len, self.strides, rng=rng
-            )
+            pure_p = float(self.aug.get("pure_rot_prob", 0.0)) if self.is_train else 0.0
+            virt_p = float(self.aug.get("virtual_rot_aug_prob", 0.0)) if self.is_train else 0.0
+            hard_p = float(self.aug.get("hard_turn_prob", 0.0)) if self.is_train else 0.0
+
+            if pure_p > 0.0 and rng.random() < pure_p:
+                # 100% projectively exact pure in-place quadruped spin from a single real frame
+                fi0 = int(rng.integers(0, total))
+                idxs = np.full(self.seq_len, fi0, dtype=np.int64)
+                R_augs = sample_virtual_rotation_trajectory(
+                    self.seq_len,
+                    rng,
+                    max_cum_yaw_deg=float(self.aug["max_cum_yaw_deg"]),
+                    max_step_yaw_deg=float(self.aug["max_step_yaw_deg"]),
+                    max_gait_pitch_roll_deg=float(self.aug["max_gait_pitch_roll_deg"]),
+                )
+                z_lo, z_hi = self.aug.get("pure_rot_zoom_range", (1.12, 1.28))
+                rot_zoom = float(rng.uniform(float(z_lo), float(z_hi)))
+                clip_poses = np.tile(np.eye(4, dtype=np.float32), (self.seq_len, 1, 1))
+                clip_poses[:, :3, :3] = R_augs.astype(np.float32)
+            else:
+                start_idx: Optional[int] = None
+                if hard_p > 0.0 and rng.random() < hard_p:
+                    probs = _shard_turn_start_probs(data, window=self.seq_len)
+                    if probs is not None and len(probs) == total:
+                        start_idx = int(rng.choice(total, p=probs))
+                idxs = foldback_sample_indices(
+                    total, self.seq_len, self.strides, start=start_idx, rng=rng
+                )
+                if virt_p > 0.0 and rng.random() < virt_p:
+                    R_augs = sample_virtual_rotation_trajectory(
+                        self.seq_len,
+                        rng,
+                        max_cum_yaw_deg=0.75 * float(self.aug["max_cum_yaw_deg"]),
+                        max_step_yaw_deg=0.80 * float(self.aug["max_step_yaw_deg"]),
+                        max_gait_pitch_roll_deg=float(self.aug["max_gait_pitch_roll_deg"]),
+                    )
+                    rot_zoom = float(rng.uniform(1.08, 1.20))
+                    cp64 = poses[idxs].astype(np.float64).copy()
+                    cp64[:, :3, :3] = np.einsum("nij,njk->nik", cp64[:, :3, :3], R_augs)
+                    clip_poses = cp64.astype(np.float32)
+
+        if clip_poses is None:
+            clip_poses = poses[idxs]
 
         h_out, w_out = self.target_hw
         src_hw = (int(images.shape[1]), int(images.shape[2]))
@@ -699,19 +923,33 @@ class FoldbackSequenceDataset(Dataset):
             if k == blur_frame and blur_kernel is not None:
                 img = cv2.filter2D(img, -1, blur_kernel)
 
-            cropped, new_intr = resize_crop_with_intrinsics(img, tuple(intrinsics[fi]), (h_out, w_out))
+            if R_augs is not None:
+                img, d_k, c_k, intr_k = warp_frame_pure_rotation_np(
+                    img,
+                    depth[fi],
+                    conf[fi],
+                    tuple(intrinsics[fi]),
+                    R_augs[k],
+                    zoom=rot_zoom,
+                )
+            else:
+                d_k = depth[fi]
+                c_k = conf[fi]
+                intr_k = tuple(intrinsics[fi])
+
+            cropped, new_intr = resize_crop_with_intrinsics(img, intr_k, (h_out, w_out))
             rgb_out[k] = cropped.astype(np.float32) / 255.0
             intr_out[k] = np.asarray(new_intr, dtype=np.float32)
 
-            depth_out[k] = _resize_crop_depth(depth[fi], src_hw, (h_out, w_out))
-            conf_out[k] = _resize_crop_depth(conf[fi], src_hw, (h_out, w_out))
+            depth_out[k] = _resize_crop_depth(d_k, src_hw, (h_out, w_out))
+            conf_out[k] = _resize_crop_depth(c_k, src_hw, (h_out, w_out))
 
         rgb_t = torch.from_numpy(rgb_out).permute(0, 3, 1, 2).contiguous()  # [S,3,H,W]
         rgb_t = (rgb_t - torch.from_numpy(IMAGENET_MEAN)) / torch.from_numpy(IMAGENET_STD)
         intr_t = torch.from_numpy(intr_out)
         ray = build_ray_map(h_out, w_out, intr_t, dtype=torch.float32)  # [S,2,H,W]
         images_5ch = torch.cat([rgb_t, ray], dim=1)
-        pose_t = torch.from_numpy(poses[idxs])
+        pose_t = torch.from_numpy(np.asarray(clip_poses, dtype=np.float32))
 
         depth_t = torch.from_numpy(depth_out)
         conf_t = torch.from_numpy(conf_out)
