@@ -120,6 +120,9 @@ def test_colab_notebook_is_valid_and_uses_auto_resume_without_resume_flag() -> N
     assert "REQUIRE_EXISTING_CKPT = True" in all_code
     assert "check_mtime=True" in all_code
     assert '"fetch", "--depth", "1", auth_url' in all_code
+    # Regression guard: plot_trajectory.py requires --curve NAME=PATH (not --pred/--gt)
+    assert '--curve "GT=' in all_code
+    assert "--pred " not in all_code
 
 
 def test_prepare_colab_bundle_inspects_synthetic_source_root(tmp_path: Path) -> None:
