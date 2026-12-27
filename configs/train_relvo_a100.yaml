@@ -104,5 +104,7 @@ checkpointing:
   save_every_steps: 500
   val_every_steps: 500
   val_batches: 16
+  best_metric: "pose"
+  val_hw: [252, 448]
   keep_last_k: 2
   auto_resume: true

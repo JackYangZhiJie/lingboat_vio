@@ -304,6 +304,18 @@ def build_colab_config(
     s2["grad_accum_steps"] = tier["stage2_grad_accum_steps"]
     s2["backbone_frame_chunk_size"] = tier["stage2_chunk"]
 
+    # RelVO-E2E uses short 12-24 frame clips (peak ~6.5-10 GB VRAM, no 128-frame FlexAttention),
+    # so >=20 GB GPUs (L4 / A100 / G4 / H100) run 4x2 (eff=8) with chunk>=96 ~35% faster.
+    if str(base_cfg.get("experiment", {}).get("name", "")).startswith("relvo"):
+        hw["use_flex_attention"] = False
+        hw["use_compiled_flex_attention"] = False
+        if profile.vram_gb >= 20.0 and profile.bf16_supported:
+            relvo_chunk = max(int(tier["stage2_chunk"]), 96)
+            hw["backbone_frame_chunk_size"] = relvo_chunk
+            s2["batch_size"] = 4
+            s2["grad_accum_steps"] = 2
+            s2["backbone_frame_chunk_size"] = relvo_chunk
+
     ckpt = cfg["checkpointing"]
     ckpt["save_every_steps"] = tier["save_every_steps"]
     ckpt["keep_last_k"] = tier["keep_last_k"]

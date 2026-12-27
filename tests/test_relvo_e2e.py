@@ -273,6 +273,30 @@ def test_relvo_configs_trainer_dispatch_and_colab_notebook() -> None:
     assert isinstance(model, RelVOE2E)
     assert isinstance(criterion, RelVOCompositeLoss)
 
+    # Pose-only validation selection & balanced resolution check
+    assert td.resolve_best_val_metric(m_cfg, t_cfg) == "pose"
+    assert td.resolve_val_hw(m_cfg, t_cfg, [(196, 336), (252, 448), (280, 504)]) == (252, 448)
+    fake_metrics = {"loss_total": 0.2503, "loss_abs_pose": 0.0197, "loss_rel_pose": 0.0961, "loss_depth": 0.3362}
+    assert abs(td.compute_val_selection_score(fake_metrics, "pose") - (0.0197 + 0.0961)) < 1e-6
+    assert abs(td.compute_val_selection_score(fake_metrics, "total") - 0.2503) < 1e-6
+
+    # Backwards-compatibility: v1 GCTSmallVO still defaults to 'total' and first bucket
+    v1_m_cfg = {"model": {"name": "gct_small_vo"}}
+    v1_t_cfg = {"checkpointing": {}}
+    assert td.resolve_best_val_metric(v1_m_cfg, v1_t_cfg) == "total"
+    assert td.resolve_val_hw(v1_m_cfg, v1_t_cfg, [(196, 336), (252, 448)]) == (196, 336)
+
+    # colab_configure auto-boosts L4/A100 Stage 2 throughput for RelVO-E2E (4x2 eff=8, chunk>=96)
+    sys.path.insert(0, str(REPO_ROOT / "scripts" / "ops" / "deploy"))
+    import colab_configure as cc  # noqa: E402
+
+    l4_prof = cc.detect_hardware(mock_gpu="NVIDIA L4", mock_vram_gb=22.5, mock_cc="8.9", mock_ram_gb=53.0)
+    l4_relvo_cfg, _ = cc.build_colab_config(t_cfg, l4_prof)
+    assert l4_relvo_cfg["curriculum"]["stage2"]["batch_size"] == 4
+    assert l4_relvo_cfg["curriculum"]["stage2"]["grad_accum_steps"] == 2
+    assert l4_relvo_cfg["curriculum"]["stage2"]["backbone_frame_chunk_size"] == 96
+    assert l4_relvo_cfg["checkpointing"]["best_metric"] == "pose"
+
     nb_path = REPO_ROOT / "notebooks" / "colab_train_relvo_e2e.ipynb"
     assert nb_path.is_file()
     nb = json.loads(nb_path.read_text(encoding="utf-8"))
@@ -280,4 +304,5 @@ def test_relvo_configs_trainer_dispatch_and_colab_notebook() -> None:
     code_text = "\n".join("".join(c.get("source", [])) for c in nb["cells"] if c.get("cell_type") == "code")
     assert "configs/model_relvo_e2e.yaml" in code_text
     assert "configs/train_relvo_a100.yaml" in code_text
+    assert "best_val_metric" in code_text
     assert '--curve "GT=' in code_text

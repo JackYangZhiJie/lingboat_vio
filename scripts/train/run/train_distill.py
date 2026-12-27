@@ -806,6 +806,52 @@ def build_loss_from_yaml(
     return CompositeVOLoss(loss_cfg)
 
 
+def resolve_best_val_metric(model_cfg: Dict[str, Any], train_cfg: Dict[str, Any]) -> str:
+    """Return validation model-selection criterion ('pose' or 'total').
+
+    Defaults to ``'pose'`` (``loss_abs_pose + loss_rel_pose``) for ``relvo_e2e`` so
+    auxiliary training-only depth fluctuations never block ``best.pt`` updates, while
+    preserving ``'total'`` for legacy ``gct_small_vo`` configs unless overridden.
+    """
+    explicit = train_cfg.get("checkpointing", {}).get("best_metric")
+    if explicit:
+        return str(explicit).strip().lower()
+    m_name = str(model_cfg.get("model", {}).get("name", "gct_small_vo")).strip().lower()
+    return "pose" if m_name == "relvo_e2e" else "total"
+
+
+def compute_val_selection_score(metrics: Dict[str, float], best_metric: str) -> float:
+    """Compute scalar validation score minimized by ``best.pt``."""
+    if (
+        best_metric == "pose"
+        and "loss_abs_pose" in metrics
+        and "loss_rel_pose" in metrics
+    ):
+        return float(metrics["loss_abs_pose"]) + float(metrics["loss_rel_pose"])
+    return float(metrics.get("loss_total", float("inf")))
+
+
+def resolve_val_hw(
+    model_cfg: Dict[str, Any],
+    train_cfg: Dict[str, Any],
+    res_buckets: Sequence[tuple[int, int]],
+) -> tuple[int, int]:
+    """Choose deterministic validation resolution matching inference profile."""
+    explicit = train_cfg.get("checkpointing", {}).get("val_hw")
+    if explicit and len(explicit) == 2:
+        return (int(explicit[0]), int(explicit[1]))
+    m = model_cfg.get("model", {})
+    if str(m.get("name", "gct_small_vo")).strip().lower() == "relvo_e2e":
+        profiles = m.get("resolution_profiles") or {}
+        def_prof = m.get("default_profile", "balanced")
+        if def_prof in profiles and len(profiles[def_prof]) == 2:
+            hw = (int(profiles[def_prof][0]), int(profiles[def_prof][1]))
+            return hw
+        if (252, 448) in res_buckets:
+            return (252, 448)
+    return tuple(res_buckets[0])
+
+
 def evaluate(
     model: GCTSmallVO,
     criterion: CompositeVOLoss,
@@ -1091,6 +1137,7 @@ def _train(args: argparse.Namespace) -> int:
     except (TypeError, ValueError, RuntimeError):
         optimizer = torch.optim.AdamW(param_groups, weight_decay=stage_cfg["weight_decay"])
 
+    best_metric = resolve_best_val_metric(model_cfg, train_cfg)
     start_step = 0
     best_val = float("inf")
     latest_ckpt = out_dir / "latest.pt"
@@ -1101,7 +1148,16 @@ def _train(args: argparse.Namespace) -> int:
         if "optimizer" in ckpt and args.resume is None:
             optimizer.load_state_dict(ckpt["optimizer"])
             start_step = int(ckpt.get("step", 0))
-            best_val = float(ckpt.get("best_val", float("inf")))
+            saved_metric = str(ckpt.get("best_val_metric") or "total").strip().lower()
+            old_best = float(ckpt.get("best_val", float("inf")))
+            if saved_metric != best_metric:
+                print(
+                    f"[resume] best.pt 选模指标由 {saved_metric!r} 升级为 {best_metric!r}："
+                    f"重置旧 best_val={old_best:.4f} -> inf（下次验证立即刷新 best.pt）"
+                )
+                best_val = float("inf")
+            else:
+                best_val = old_best
             if "scaler" in ckpt and scaler.is_enabled():
                 try:
                     scaler.load_state_dict(ckpt["scaler"])
@@ -1110,7 +1166,7 @@ def _train(args: argparse.Namespace) -> int:
         else:
             # Cross-stage / explicit --resume warm start: never inherit old stage's best_val
             best_val = float("inf")
-        print(f"[resume] Loaded {resume_path} (step={start_step}, best_val={best_val:.4f})")
+        print(f"[resume] Loaded {resume_path} (step={start_step}, best_val={best_val:.4f}, metric={best_metric})")
 
     total_steps = int(stage_cfg["steps"])
     grad_accum = int(stage_cfg["grad_accum_steps"])
@@ -1251,10 +1307,11 @@ def _train(args: argparse.Namespace) -> int:
                 val_source = None
 
         if val_source is not None:
+            val_hw = resolve_val_hw(model_cfg, train_cfg, res_buckets)
             val_dataset = FoldbackSequenceDataset(
                 manifest_path=val_source,
                 seq_len=stage_cfg["seq_len_start"],
-                target_hw=res_buckets[0],
+                target_hw=val_hw,
                 strides=train_cfg["data"]["foldback_strides"],
                 is_train=False,
                 seed=int(train_cfg.get("experiment", {}).get("seed", 42)),
@@ -1275,7 +1332,7 @@ def _train(args: argparse.Namespace) -> int:
             val_loader = DataLoader(val_view, batch_size=1, shuffle=False, num_workers=0)
             print(
                 f"[val] {len(val_view)}/{len(val_dataset)} deterministic sequence(s) "
-                f"from {val_source} (every {val_every} steps)"
+                f"from {val_source} @ hw={val_hw} metric={best_metric} (every {val_every} steps)"
             )
         else:
             print(f"[val] disabled: 训练/验证清单都没有序列（检查 {train_manifest}）")
@@ -1370,6 +1427,7 @@ def _train(args: argparse.Namespace) -> int:
             "optimizer": optimizer.state_dict(),
             "step": step,
             "best_val": best_val,
+            "best_val_metric": best_metric,
         }
         if scaler.is_enabled():
             payload["scaler"] = scaler.state_dict()
@@ -1708,25 +1766,32 @@ def _train(args: argparse.Namespace) -> int:
                 )
                 metrics = None
             if metrics is not None:
-                cur = metrics.get("loss_total", float("inf"))
+                total_cur = metrics.get("loss_total", float("inf"))
+                sel_cur = compute_val_selection_score(metrics, best_metric)
                 tag = ""
-                if cur < best_val:
-                    best_val = cur
+                if sel_cur < best_val:
+                    best_val = sel_cur
                     tag = " (new best)"
                     safe_torch_save(
-                        {"model": model.state_dict(), "step": step, "best_val": best_val},
+                        {
+                            "model": model.state_dict(),
+                            "step": step,
+                            "best_val": best_val,
+                            "best_val_metric": best_metric,
+                        },
                         out_dir / "best.pt",
                     )
                     sync_artifacts(out_dir, sync_dir, ("best.pt", "run_state.json"), log_path=_LOG_PATH)
                 val_rot_str = (
                     f" rot={metrics['loss_rot_deg']:.2f}deg" if "loss_rot_deg" in metrics else ""
                 )
+                pose_str = f" pose={sel_cur:.4f}" if best_metric == "pose" else ""
                 print(
-                    f"[val] step={step} loss={cur:.4f} "
+                    f"[val] step={step} loss={total_cur:.4f}{pose_str} "
                     f"abs={metrics.get('loss_abs_pose', float('nan')):.4f} "
                     f"rel={metrics.get('loss_rel_pose', float('nan')):.4f}{val_rot_str} "
                     f"depth={metrics.get('loss_depth', float('nan')):.4f} "
-                    f"best={best_val:.4f}{tag}"
+                    f"best({best_metric})={best_val:.4f}{tag}"
                 )
 
         # --- checkpointing ------------------------------------------------
@@ -1743,7 +1808,12 @@ def _train(args: argparse.Namespace) -> int:
                 # `best.pt` would be missing. Emit the final weights under that name
                 # so downstream tools (run_odometry.py --ckpt .../best.pt) still work.
                 safe_torch_save(
-                    {"model": model.state_dict(), "step": step, "best_val": best_val},
+                    {
+                        "model": model.state_dict(),
+                        "step": step,
+                        "best_val": best_val,
+                        "best_val_metric": best_metric,
+                    },
                     out_dir / "best.pt",
                 )
                 sync_names.append("best.pt")
