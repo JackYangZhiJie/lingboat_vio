@@ -308,7 +308,7 @@ def main() -> int:
     parser.add_argument("--videos-dir", type=Path, default=Path("data/videos"))
     parser.add_argument("--frames-dir", type=Path, default=Path("data/frames"))
     parser.add_argument("--shard-dir", type=Path, default=Path("data/processed"))
-    parser.add_argument("--teacher-repo", type=Path, default=Path.home() / "Program" / "lingbot-map-v2")
+    parser.add_argument("--teacher-repo", type=Path, default=Path.home() / "Program" / "lingbot" / "lingbot-map-v2")
     parser.add_argument("--conda-env", default="lingbot-map2", help="教师所用 conda 环境（空字符串=不用 conda）")
     parser.add_argument("--fps", type=float, default=10.0)
     parser.add_argument("--max-frames", type=int, default=0)

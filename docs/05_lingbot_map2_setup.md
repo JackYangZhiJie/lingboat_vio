@@ -29,8 +29,10 @@ conda activate lingbot-map2
 pip install torch==2.8.0 --index-url https://download.pytorch.org/whl/cu128
 
 # 3) 拉源码并安装（会声明 flashinfer 依赖）
-git clone https://github.com/Robbyant/lingbot-map-v2.git ~/Program/lingbot-map-v2
-cd ~/Program/lingbot-map-v2
+#    注：当前 192.168.1.101 服务器实际路径为 ~/Program/lingbot/lingbot-map-v2
+#    独立 conda 环境为 ~/Program/lingbot/envs/lingbot-map2
+git clone https://github.com/Robbyant/lingbot-map-v2.git ~/Program/lingbot/lingbot-map-v2
+cd ~/Program/lingbot/lingbot-map-v2
 pip install -e .
 
 # 如果镜像里没有 flashinfer：
@@ -211,7 +213,7 @@ python scripts/dataset/convert/build_manifest.py --npz-dir data/processed --out-
 ```bash
 # 环境
 python -c "import lingbot_map2, torch; print(torch.__version__, torch.cuda.is_available())"
-ls ~/Program/lingbot-map-v2/checkpoints/base-streaming/{config.json,model_weights.pt}
+ls ~/Program/lingbot/lingbot-map-v2/checkpoints/base-streaming/{config.json,model_weights.pt}
 
 # 推理
 python infer.py --checkpoint ... --config ... --images ... --output outputs/seq001 --keyframe-interval 4

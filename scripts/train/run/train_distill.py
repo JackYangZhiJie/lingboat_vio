@@ -691,7 +691,10 @@ def cosine_warmup_lr_scale(
 
 
 def build_model_from_yaml(
-    model_cfg: Dict[str, Any], train_cfg: Dict[str, Any]
+    model_cfg: Dict[str, Any],
+    train_cfg: Dict[str, Any],
+    *,
+    skip_pretrained_load: bool = False,
 ) -> torch.nn.Module:
     m = model_cfg["model"]
     arch = str(m.get("name", "gct_small_vo")).strip().lower()
@@ -725,7 +728,11 @@ def build_model_from_yaml(
             use_gradient_checkpoint=bool(hw.get("use_gradient_checkpoint", False)),
             backbone_frame_chunk_size=int(hw.get("backbone_frame_chunk_size", 64)),
         )
-        return RelVOE2E(rel_cfg, pretrained_dino_path=bb.get("pretrained_path"))
+        return RelVOE2E(
+            rel_cfg,
+            pretrained_dino_path=bb.get("pretrained_path"),
+            skip_pretrained_load=skip_pretrained_load,
+        )
 
     bb = m["backbone"]
     agg = m["aggregator"]

@@ -48,7 +48,7 @@ OpenCV 相机轴的 c2w 位姿；`t` 用 `P####_metadata.json` 的 `time_step`
   * 切片可以直接对到原始 GT 的对应区间（重叠帧/重编号都不怕）；
   * `extract_dataset_frames.py --stride` 抽样过的帧也能对回正确的 GT 行。
 
-用法（项目根目录执行，默认 teacher 在 ../lingbot-map-v2）：
+用法（项目根目录执行，默认 teacher 在 ../lingbot/lingbot-map-v2）：
     python scripts/dataset/validate/check_teacher_vs_dataset_gt.py --seq tg_abandonedcable_p1000
     python scripts/dataset/validate/check_teacher_vs_dataset_gt.py --seq tg_x --sample 200
     python scripts/dataset/validate/check_teacher_vs_dataset_gt.py --seq tg_x --gt-dir datasets/train/tartanground/AbandonedCable/Data_diff/P1000
@@ -2126,7 +2126,7 @@ def _resolve_layout(args: argparse.Namespace) -> dict[str, Path]:
     teacher = (
         Path(args.teacher_root).expanduser()
         if args.teacher_root
-        else project_root.parent / "lingbot-map-v2"
+        else project_root.parent / "lingbot" / "lingbot-map-v2"
     )
     teacher = (
         (Path.cwd() / teacher).resolve() if not teacher.is_absolute() else teacher.resolve()
@@ -2152,7 +2152,7 @@ def build_parser() -> argparse.ArgumentParser:
         epilog=__doc__,
     )
     p.add_argument("--data-root", default=".", help="Project root (default: current directory).")
-    p.add_argument("--teacher-root", default=None, help="Teacher repo or outputs dir (default: ../lingbot-map-v2).")
+    p.add_argument("--teacher-root", default=None, help="Teacher repo or outputs dir (default: ../lingbot/lingbot-map-v2).")
     p.add_argument(
         "--gt-root",
         default=None,

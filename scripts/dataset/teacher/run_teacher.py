@@ -137,7 +137,7 @@ def main() -> int:
     )
     parser.add_argument("--seq", default=None, help="序列名，例如 seq_0000（同时决定坐标与输出名）")
     parser.add_argument("--frames", type=Path, default=None, help="覆盖帧目录（默认 data/frames/<seq>）")
-    parser.add_argument("--teacher-repo", type=Path, default=None, help="默认同级目录 ../lingbot-map-v2")
+    parser.add_argument("--teacher-repo", type=Path, default=None, help="默认 ../lingbot/lingbot-map-v2")
     parser.add_argument("--checkpoint", type=Path, default=None)
     parser.add_argument("--config", type=Path, default=None)
     parser.add_argument("--output", type=Path, default=None, help="覆盖输出目录（默认 <repo>/outputs/<seq>）")
@@ -160,12 +160,12 @@ def main() -> int:
         raise SystemExit("[error] 至少给 --seq 或 --frames 之一")
     seq = args.seq or args.frames.name  # type: ignore[union-attr]
 
-    teacher = (args.teacher_repo or root.parent / "lingbot-map-v2").resolve()
+    teacher = (args.teacher_repo or root.parent / "lingbot" / "lingbot-map-v2").resolve()
     if not (teacher / "infer.py").is_file():
         raise SystemExit(
             f"[error] 教师仓库不对: {teacher}\n"
             f"        期望包含 infer.py；用 --teacher-repo 指定，例如 "
-            f"--teacher-repo ~/Program/lingbot-map-v2"
+            f"--teacher-repo ~/Program/lingbot/lingbot-map-v2"
         )
 
     ckpt_dir = teacher / "checkpoints" / "base-streaming"

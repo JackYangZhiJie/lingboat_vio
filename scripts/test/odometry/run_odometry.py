@@ -124,24 +124,23 @@ def load_t_base_cam(calib_path: Path) -> np.ndarray | None:
 def load_model(model_cfg_path: Path, train_cfg_path: Path, ckpt_path: Path, device: torch.device):
     model_cfg = load_yaml(model_cfg_path)
     train_cfg = load_yaml(train_cfg_path)
+    ckpt = torch.load(ckpt_path, map_location="cpu", weights_only=False)
+    state = ckpt.get("model", ckpt) if isinstance(ckpt, dict) else ckpt
+    has_dino_weights = any(k.startswith("backbone.dino_vit.") for k in state.keys())
     # Inference is deterministic by construction (eval mode, no dropout), but the
     # model constructor still draws random init for parameters that the checkpoint
     # may not cover; fix the seed so even a partial load is reproducible run-to-run.
     torch.manual_seed(0)
-    model = build_model_from_yaml(model_cfg, train_cfg)
-    ckpt = torch.load(ckpt_path, map_location="cpu", weights_only=False)
-    state = ckpt.get("model", ckpt)
+    model = build_model_from_yaml(model_cfg, train_cfg, skip_pretrained_load=has_dino_weights)
     missing, unexpected = model.load_state_dict(state, strict=False)
-    print(
-        f"[ckpt] {ckpt_path} step={ckpt.get('step', '?')} "
-        f"best_val={ckpt.get('best_val', float('nan'))}"
-    )
+    step = ckpt.get("step", "?") if isinstance(ckpt, dict) else "?"
+    best_val = ckpt.get("best_val", float("nan")) if isinstance(ckpt, dict) else float("nan")
+    print(f"[ckpt] {ckpt_path} step={step} best_val={best_val}")
     model._ckpt_meta = {
-        "step": ckpt.get("step"),
-        "best_val": ckpt.get("best_val"),
+        "step": ckpt.get("step") if isinstance(ckpt, dict) else None,
+        "best_val": ckpt.get("best_val") if isinstance(ckpt, dict) else None,
         "path": str(ckpt_path),
     }
-    step = ckpt.get("step")
     if isinstance(step, (int, float)) and step < 10000:
         print(
             f"[warn] ckpt step={step} < 10000：大概率是冒烟/中间权重，"

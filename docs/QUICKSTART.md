@@ -1,23 +1,38 @@
 # 极简流程
 
-> **不想手敲命令？启动本地可视化工作台（零额外依赖，单页操作全流程）：**
+> **在线视频推理与教师对比服务（`http://192.168.1.101:8765/`，推荐直接上传视频使用）：**
 > ```bash
-> python scripts/webui/backend/server.py --open    # 浏览器打开 http://127.0.0.1:8765
-> ```
-> 支持总览体检、数据解压/分片/清单、训练启停（GPU 互斥保护）、GT vs 教师校验报告内嵌预览、视频推理与相机标定编辑；每个按钮都附带命令预览与实时日志。
-> **远程服务器访问（3 种方式任选其一）：**
-> - **VS Code Remote-SSH（最简单）**：启动后在底部 **PORTS（端口）** 面板找到 `8765`，点地球图标即可打开。
-> - **普通终端 SSH 端口转发**：在本机新开窗口运行 `ssh -N -L 8765:127.0.0.1:8765 user@服务器IP`，保持窗口不关，本地浏览器访问 `http://127.0.0.1:8765`。
-> - **内网直连（仅限可信局域网，勿暴露公网）**：服务器运行 `python scripts/webui/backend/server.py --host 0.0.0.0 --port 8765`（需防火墙放行 `8765`），浏览器直接打开 `http://服务器IP:8765`。
+> cd /home/miji001/Program/lingbot_mono_vo
 >
+> # 启动 / 重启 / 停止 / 查看状态与日志
+> ./scripts/ops/deploy/start_relvo_server.sh start
+> ./scripts/ops/deploy/start_relvo_server.sh restart
+> ./scripts/ops/deploy/start_relvo_server.sh stop
+> ./scripts/ops/deploy/start_relvo_server.sh status
+> ./scripts/ops/deploy/start_relvo_server.sh logs
+> ```
+> - 使用宿主机现成环境 `/home/miji001/Program/lingbot/envs/lingbot-map2/bin/python`（内置 `PyTorch 2.8+cu128`、`flashinfer`、`lingbot_map2`），无需额外安装。
+> - 默认权重：`weights/relvo_step30000_infer.pt`；支持 **1 GB** 视频上传、选视频后自动解析 QuickTime 35mm 等效焦距填入 `(fx, fy, cx, cy)`、默认勾选同时输出教师对比图（取消勾选仅跑模型）、页内弹窗预览 PNG 与下载 `.tum/.csv/.npz/.json`。
+>
+> **旧版工作台 WebUI（训练 / 数据集 / 报告管理，避开 `8765` 端口用 `8766`）：**
+> ```bash
+> export PATH="/home/miji001/Program/lingbot/miniforge3/bin:$PATH"
+> /home/miji001/Program/lingbot/envs/lingbot-map2/bin/python \
+>   scripts/webui/backend/server.py --host 0.0.0.0 --port 8766
+> ```
 > 以下保留完整命令行版本。详细解释看 [datasets/README.md](../datasets/README.md)。
 
 ## 0. 环境
 
 ```bash
-cd ~/Program/lingbot_mono_vo
-conda deactivate
-source .venv/bin/activate
+cd /home/miji001/Program/lingbot_mono_vo
+export LINGBOT_ROOT=/home/miji001/Program/lingbot
+export CUDA_HOME="$LINGBOT_ROOT/envs/lingbot-map2"
+export PATH="$CUDA_HOME/bin:$LINGBOT_ROOT/miniforge3/bin:$PATH"
+
+# 直接使用现成环境 Python（无宿主机 .venv）：
+PY="$CUDA_HOME/bin/python"
+# 或只跑模型推理 CLI（Docker 封装）：./scripts/ops/deploy/run_relvo.sh video ...
 ```
 
 ---
@@ -324,55 +339,76 @@ python scripts/dataset/validate/verify_annotation_consistency.py \
 
 ## 3. 单个视频 → 真里程计 / 教师线
 
-> 只要模型 → 3.1；要教师线 → 3.2（3.2 也会输出模型轨迹）。
+> 只要模型 → 3.1；要教师线（单独或对比） → 3.2。以下均以 `seq_1002.mp4` 放在 `data/videos/` 下为例。
+> **注意**：当前项目已升级为 `RelVO-E2E`，需显式传 `--model-config configs/model_relvo_e2e.yaml --train-config configs/train_relvo_a100.yaml --ckpt weights/relvo_step30000_infer.pt`；`--nominal-height` 参数已移除，改为可选 `--known-distance` / `--known-displacement` / `--metric-depth-model`。
 
-### 3.1 只出模型（交付用）
+### 3.1 只出模型（交付用，不过教师）
 
 ```bash
-python scripts/test/odometry/video_to_odometry.py data/videos/seq_1002.mp4 \
-  --ckpt outputs/gct_small_vo_v1/stage1/best.pt \
-  --source images --fps 10 --nominal-height 1.46
+cd /home/miji001/Program/lingbot_mono_vo
+
+# 方式 A：直接用宿主机现成 conda 环境
+/home/miji001/Program/lingbot/envs/lingbot-map2/bin/python \
+  scripts/test/odometry/video_to_odometry.py data/videos/seq_1002.mp4 \
+  --ckpt weights/relvo_step30000_infer.pt \
+  --model-config configs/model_relvo_e2e.yaml \
+  --train-config configs/train_relvo_a100.yaml \
+  --calib configs/camera_calib.yaml \
+  --source images --fps 10
+
+# 方式 B：用封装脚本（通过预构建 Docker 镜像）
+./scripts/ops/deploy/run_relvo.sh video data/videos/seq_1002.mp4 --source images --fps 10
 ```
 
 产物：`outputs/odom/seq_1002/trajectory.{npz,csv,tum}`、`trajectory_summary.json`、`model_odometry.png`
 
-> `--source images` 不跑教师、不需要 GT：内参取 `configs/camera_calib.yaml`（当前 fx/fy 只是示例占位，务必换成实测标定）。
-> 尺度默认值同样来自 `configs/camera_calib.yaml`：`runtime.ground_scale_lock.enabled`（当前 true）+ `camera.nominal_height_m`；`--nominal-height 1.46` / `--ground-scale-lock` / `--no-ground-scale-lock` 可覆盖。
-> §3.1 与 §3.2 的模型推理输入已统一为**原始帧 + `camera_calib.yaml`**；同视频/权重/内参/参数且 §3.2 整段（`--whole` 或 ≤1024 帧单段）时，两张图的模型曲线是同一条轨迹（长度一致）。旧产物需两条命令都重跑。
-> `--source auto`（默认）若已有 `data/processed/<seq>.npz`：模型仍用原始帧+calib，shard 只作为 `--gt-shard` 叠加 GT 线 + ATE（不现场跑教师）；`--source shard` 才是强制用 shard 训练域图像/内参（会与交付模型输入不同）。
+> `--source images` 不跑教师、不需要 GT：内参取 `configs/camera_calib.yaml`（务必与实际镜头匹配）。
+> `--source auto`（默认）若已有 `data/processed/<seq>.npz`：模型仍用原始帧+calib，shard 只作为 `--gt-shard` 叠加 GT 线 + ATE（不现场跑教师）；`--source shard` 才是强制用 shard 训练域图像/内参。
 
-### 3.2 教师线（教师 + 模型）
+### 3.2 教师线（纯教师图 / 教师 + 模型对比）
 
 ```bash
-# 一条命令：抽帧 -> 教师 -> shard -> 模型推理
-# 结束时自动用同一次运行的 trajectory + shard 生成唯一对比图 teacher_vs_model.{png,json}
-python scripts/test/odometry/auto_odometry.py data/videos/seq_1002.mp4 \
-  --ckpt outputs/gct_small_vo_v1/stage1/best.pt \
-  --conda-env lingbot-map2 --nominal-height 1.46 --whole
+cd /home/miji001/Program/lingbot_mono_vo
+export LINGBOT_ROOT=/home/miji001/Program/lingbot
+export CUDA_HOME="$LINGBOT_ROOT/envs/lingbot-map2"
+export PATH="$CUDA_HOME/bin:$LINGBOT_ROOT/miniforge3/bin:$PATH"
+export FLASHINFER_WORKSPACE_BASE="$LINGBOT_ROOT/cache/flashinfer"
 
-# 可选：只重画「模型 + 教师伪 GT」对比图（自定义标题/输出时用；曲线仍按第 0 帧对齐）
-python scripts/test/plot/plot_trajectory.py \
-  --curve "model=outputs/odom_teacher/seq_1002/trajectory.npz" \
-  --curve "teacher pseudo-GT=data/processed/seq_1002.npz" \
-  --reference "teacher pseudo-GT" \
-  --title "Teacher pseudo-GT vs model" \
-  --out outputs/odom_teacher/seq_1002/teacher_vs_model.png \
-  --metrics-json outputs/odom_teacher/seq_1002/teacher_vs_model.json
+# A) 一条命令：抽帧 -> 教师 -> shard -> RelVO-E2E 模型推理 -> 对比图
+#    注：直接用新环境 python 并传 --conda-env ""，避免误调用旧的 ~/.conda/envs/lingbot-map2
+"$CUDA_HOME/bin/python" scripts/test/odometry/auto_odometry.py data/videos/seq_1002.mp4 \
+  --ckpt weights/relvo_step30000_infer.pt \
+  --model-config configs/model_relvo_e2e.yaml \
+  --train-config configs/train_relvo_a100.yaml \
+  --teacher-repo "$LINGBOT_ROOT/lingbot-map-v2" \
+  --conda-env "" \
+  --calib configs/camera_calib.yaml \
+  --fps 10 --whole
+# 如需教师按真实米制尺度定标，加上：--known-distance <实际总路程米数>
+
+# B) 只出纯教师轨迹图（不跑模型）
+"$CUDA_HOME/bin/python" scripts/dataset/convert/prepare_all.py \
+  --only seq_1002 --teacher-repo "$LINGBOT_ROOT/lingbot-map-v2" \
+  --conda-env lingbot-map2 --no-manifest
+"$CUDA_HOME/bin/python" scripts/test/plot/plot_trajectory.py \
+  --curve "teacher=data/processed/seq_1002.npz" \
+  --out outputs/odom_teacher/seq_1002/teacher.png
+
+# C) 可选：复用已有 shard 只重跑模型与对比图（加 --skip-teacher）
+"$CUDA_HOME/bin/python" scripts/test/odometry/auto_odometry.py data/videos/seq_1002.mp4 \
+  --ckpt weights/relvo_step30000_infer.pt \
+  --model-config configs/model_relvo_e2e.yaml \
+  --train-config configs/train_relvo_a100.yaml \
+  --teacher-repo "$LINGBOT_ROOT/lingbot-map-v2" \
+  --conda-env "" \
+  --calib configs/camera_calib.yaml \
+  --fps 10 --whole --skip-teacher
 ```
 
 产物：`data/processed/seq_1002.npz`、`outputs/odom_teacher/seq_1002/trajectory.{npz,csv,tum}`、`trajectory_summary.json`、`teacher_vs_model.{png,json}`
 
+> 教师默认输出是**无尺度（归一化）位姿**（`scale_valid: False`），若未传 `--known-distance`，长度数值不代表真实米数（对比形状时请看尺度对齐图；或在 `http://192.168.1.101:8765/` 上传视频并勾选教师，会自动按第 0 帧起点 + 最优尺度因子同图叠加）。
 > 教师诊断路径默认写到 `outputs/odom_teacher/`，与 §3.1 的纯模型交付 `outputs/odom/` **目录分开**，不会互相覆盖。
-> 模型推理输入与 §3.1 相同（原始帧 + `camera_calib.yaml`）；教师 shard 只作为 `--gt-shard` 伪 GT。因此相同配置下 `teacher_vs_model.png` 的蓝线与 §3.1 的 `model_odometry.png` 蓝线应完全重合（长度一致）；旧版本产物请两条命令都重跑（§3.2 可加 `--skip-teacher` 复用 shard 只重算模型）。
-> 最终只保留**一张**图 `teacher_vs_model.png`（不再额外生成重复的 `trajectory.png`）；它按第 0 帧对齐（`inv(T0) @ T`），
-> 蓝色实线 = 模型（`model`），橙色虚线 = 教师伪 GT。图例里的米数是 3D 相机中心路径长
-> （与 `trajectory_summary.json → se3_metric` 同口径，不是俯视图上的 2D 投影长度）。
-> `teacher_vs_model.json` 的指标应与 `trajectory_summary.json → se3_metric` 一致；
-> 对不上 → 是旧产物：重跑 `auto_odometry`（或只重跑上面 `plot_trajectory.py` 命令）即可。
-> 重跑时加 `--skip-teacher` 复用已有 shard 只重跑推理；不加会重跑教师并覆盖旧输出。
-
 > `--whole` 适合 ≤1024 帧；超过 1024 帧去掉 `--whole`，并先把教师分片拼起来：
 > `python scripts/dataset/teacher/stitch_trajectories.py --inputs data/processed/seq_1002_p*.npz --overlap 60 --out data/processed --prefix seq_1002_teacher`。
-> 单视频没有 GT；图例是 model / teacher pseudo-GT（教师伪 GT），只按第 0 帧对齐，不是严格验收。
-> **教师推理需要 ~7–9GB 空闲显存**：训练在跑时会 OOM（先停训练：Ctrl+C 后输入 y 确认会保存后退出）；
-> 只要模型里程计用 §3.1，不需要教师，可以和训练同时跑。
+> **教师推理需要 ~7–9GB 空闲显存**：若训练正在占用显存，请先停训练再跑教师。

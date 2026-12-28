@@ -165,7 +165,12 @@ def local_correlation(f_prev: torch.Tensor, f_curr: torch.Tensor, radius: int) -
 class MetricScaleBackbone(nn.Module):
     """DINOv2-ViT-S/14 (or lightweight CNN fallback) metric scale & scene context encoder."""
 
-    def __init__(self, cfg: RelVOConfig, pretrained_path: Optional[str] = None) -> None:
+    def __init__(
+        self,
+        cfg: RelVOConfig,
+        pretrained_path: Optional[str] = None,
+        skip_pretrained_load: bool = False,
+    ) -> None:
         super().__init__()
         self.cfg = cfg
         self.grid_hw = cfg.scale_grid_hw
@@ -173,20 +178,21 @@ class MetricScaleBackbone(nn.Module):
         self.dino_vit: Optional[nn.Module] = None
         self.cnn_fallback: Optional[nn.Module] = None
 
-        use_dino = cfg.scale_backbone == "dinov2" and bool(pretrained_path)
+        use_dino = cfg.scale_backbone == "dinov2" and (bool(pretrained_path) or skip_pretrained_load)
         if use_dino:
-            assert pretrained_path is not None
-            if not os.path.isfile(pretrained_path):
-                raise FileNotFoundError(
-                    f"DINOv2-S/14 pretrained weights not found: {pretrained_path}\n"
-                    f"Run: python scripts/train/model/download_weights.py --weights-dir weights"
-                )
             vit = build_dinov2_vits14_reg4(embed_dim=384, num_heads=6, depth=12)
-            unmatched = load_dinov2_state_dict(vit, pretrained_path)
-            if unmatched:
-                raise RuntimeError(
-                    f"DINOv2 checkpoint mismatch ({len(unmatched)} keys, first 5: {unmatched[:5]})."
-                )
+            if not skip_pretrained_load:
+                assert pretrained_path is not None
+                if not os.path.isfile(pretrained_path):
+                    raise FileNotFoundError(
+                        f"DINOv2-S/14 pretrained weights not found: {pretrained_path}\n"
+                        f"Run: python scripts/train/model/download_weights.py --weights-dir weights"
+                    )
+                unmatched = load_dinov2_state_dict(vit, pretrained_path)
+                if unmatched:
+                    raise RuntimeError(
+                        f"DINOv2 checkpoint mismatch ({len(unmatched)} keys, first 5: {unmatched[:5]})."
+                    )
             old_conv = vit.patch_embed.proj
             new_conv = nn.Conv2d(
                 cfg.in_chans,
@@ -430,11 +436,20 @@ class RelVOE2E(nn.Module):
 
     is_relative_vo: bool = True
 
-    def __init__(self, cfg: RelVOConfig, pretrained_dino_path: Optional[str] = None) -> None:
+    def __init__(
+        self,
+        cfg: RelVOConfig,
+        pretrained_dino_path: Optional[str] = None,
+        skip_pretrained_load: bool = False,
+    ) -> None:
         super().__init__()
         self.cfg = cfg
         self.motion_stem = HighResMotionStem(cfg)
-        self.backbone = MetricScaleBackbone(cfg, pretrained_path=pretrained_dino_path)
+        self.backbone = MetricScaleBackbone(
+            cfg,
+            pretrained_path=pretrained_dino_path,
+            skip_pretrained_load=skip_pretrained_load,
+        )
 
         c_coarse = (2 * cfg.corr_radius_coarse + 1) ** 2
         c_fine = (2 * cfg.corr_radius_fine + 1) ** 2

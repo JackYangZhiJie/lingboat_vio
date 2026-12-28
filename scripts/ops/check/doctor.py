@@ -136,7 +136,7 @@ def check_weights(report: Report, root: Path) -> None:
 
 def check_teacher(report: Report, root: Path) -> None:
     report.section("LingBot-Map 2.0 teacher")
-    repo = root.parent / "lingbot-map-v2"
+    repo = root.parent / "lingbot" / "lingbot-map-v2"
     if not (repo / "lingbot_map2").is_dir():
         report.add(FAIL, f"teacher repo not found at {repo} -> `git clone https://github.com/Robbyant/lingbot-map-v2`")
         return

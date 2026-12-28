@@ -42,7 +42,7 @@ Usage:
 
     python scripts/dataset/validate/verify_annotation_consistency.py \
         --data-root ~/Program/lingbot_mono_vo \
-        --teacher-root ~/Program/lingbot-map-v2 \
+        --teacher-root ~/Program/lingbot/lingbot-map-v2 \
         --shard-root data/processed \
         --seq seq_0001 --sample 200 \
         --out reports/annotation_consistency/report.json
@@ -50,7 +50,7 @@ Usage:
     # all sequences (100 GB batch), quick sample of 200 frames per seq:
     python scripts/dataset/validate/verify_annotation_consistency.py \
         --data-root ~/Program/lingbot_mono_vo \
-        --teacher-root ~/Program/lingbot-map-v2 \
+        --teacher-root ~/Program/lingbot/lingbot-map-v2 \
         --sample 200 --jobs 4
 
 Exit codes: 0 = no FAIL/ERROR, 1 = at least one FAIL/ERROR, 2 = CLI/IO error.
@@ -724,9 +724,9 @@ def resolve_layout(args: argparse.Namespace) -> dict[str, Any]:
 
     teacher_root_raw = getattr(args, "teacher_root", None)
     if teacher_root_raw is not None:
-        teacher_root = resolve_cli(teacher_root_raw, project_root.parent / "lingbot-map-v2")
+        teacher_root = resolve_cli(teacher_root_raw, project_root.parent / "lingbot" / "lingbot-map-v2")
     else:
-        teacher_root = (project_root.parent / "lingbot-map-v2").resolve()
+        teacher_root = (project_root.parent / "lingbot" / "lingbot-map-v2").resolve()
     if teacher_root.name == "outputs":
         teacher_outputs = teacher_root
     elif (teacher_root / "outputs").is_dir() or (teacher_root / "infer.py").is_file():

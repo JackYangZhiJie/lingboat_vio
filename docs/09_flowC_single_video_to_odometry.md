@@ -3,6 +3,11 @@
 > **先选路径**：
 > - **最终交付（不过教师，推荐）**：`video_to_odometry.py --source images`，只跑学生模型；输出在 `outputs/odom/<seq>/`，图叫 `model_odometry.png`，没有 ATE/`verdict`。
 > - **诊断/验收（过教师）**：`auto_odometry.py`，先生成教师伪 GT 再推理；输出在 `outputs/odom_teacher/<seq>/`，唯一对比图叫 `teacher_vs_model.png`，有 `verdict`。
+> - **Web 推理与对比服务（推荐在线测试）**：`http://192.168.1.101:8765/`（`scripts/ops/deploy/relvo_server.py`），上传视频时自动解析 QuickTime 35mm 等效焦距填入 `(fx, fy, cx, cy)`；默认勾选 **同时出教师模型对比图 (`LingBot-Map 2.0`)**，取消勾选则仅跑 `RelVO-E2E`（`--model-config configs/model_relvo_e2e.yaml --train-config configs/train_relvo_a100.yaml --ckpt weights/relvo_step30000_infer.pt`）。
+>   - 启动/管理：`./scripts/ops/deploy/start_relvo_server.sh [start|restart|stop|status|logs]`（使用宿主机 `/home/miji001/Program/lingbot/envs/lingbot-map2`，无需额外安装，并配置 `CUDA_HOME` / `FLASHINFER_WORKSPACE_BASE`）。
+>   - 未填「已知路程」时，对比图按第 0 帧起点 + 最优尺度因子对齐（`scale-only at frame 0`），并在标题报告 `Sim(3) RMSE` 与 `RPE_rot`；填了「已知路程」则按严格米制 `SE(3)` 原点对齐。
+>   - 输出单张 **Top View X-Z 水平俯视轨迹图**（从上往下看，`X` 向右、`Z` 向前；蓝实线模型，橙虚线教师，绿圆点起点，方块终点），与仓库 `plot_trajectory.py` 风格一致（完整三维 `Y` 高度仍保存在 `.npz` / `.csv` 中）。
+>   - 视频上传上限为 `1 GB`；最近推理记录支持滚动与页内弹窗预览 PNG。
 >
 > 本文 §3~§9 主要讲教师诊断路径；纯推理见 §2.1。
 > 交付数据：`outputs/odom/<seq>/trajectory.npz / .csv / .tum`（纯模型）；

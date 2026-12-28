@@ -251,7 +251,7 @@ def main() -> int:
     parser.add_argument("--calib", type=Path, default=Path("configs/camera_calib.yaml"))
     parser.add_argument("--model-config", type=Path, default=Path("configs/model_gct_small.yaml"))
     parser.add_argument("--train-config", type=Path, default=Path("configs/train_distill.yaml"))
-    parser.add_argument("--teacher-repo", type=Path, default=Path.home() / "Program" / "lingbot-map-v2")
+    parser.add_argument("--teacher-repo", type=Path, default=Path.home() / "Program" / "lingbot" / "lingbot-map-v2")
     parser.add_argument("--conda-env", default="lingbot-map2", help="教师所用 conda 环境")
     parser.add_argument("--fps", type=float, default=10.0, help="抽帧率与时间戳帧率（默认 10）")
     parser.add_argument("--segment-frames", type=int, default=1024,

@@ -22,7 +22,7 @@ SLICE_RE = re.compile(r"^(?P<base>.+)_p(?P<idx>\d{1,3})$")
 
 def _discover_teacher_output_groups(root: Path) -> list[dict[str, Any]]:
     """Collapse sliced teacher output dirs (``<base>_pN``) into selectable base entries."""
-    for tr in (root / "lingbot-map-v2" / "outputs", root.parent / "lingbot-map-v2" / "outputs"):
+    for tr in (root / "lingbot-map-v2" / "outputs", root.parent / "lingbot" / "lingbot-map-v2" / "outputs"):
         if not tr.is_dir():
             continue
         grouped: dict[str, dict[str, Any]] = {}

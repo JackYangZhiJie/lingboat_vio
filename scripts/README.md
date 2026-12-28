@@ -77,16 +77,20 @@ scripts/
     ├── check/                  # 环境与 GPU 健康体检
     │   ├── doctor.py
     │   └── gpu_guard.py
-    └── deploy/                 # 清理、源码打包与服务器同步
+    └── deploy/                 # 清理、源码打包、服务器同步与 RelVO-E2E 推理服务
         ├── clean.py
         ├── pack_source.py
         ├── deploy_source.ps1
-        └── deploy_source.cmd
+        ├── deploy_source.cmd
+        ├── relvo_server.py
+        ├── start_relvo_server.sh
+        └── run_relvo.sh
 ```
 
 ## 常用入口
 
-- **启动 WebUI**：`python scripts/webui/backend/server.py --open`
+- **启动 RelVO-E2E 推理服务 + 教师对比网页**：`./scripts/ops/deploy/start_relvo_server.sh [start|restart|stop|status|logs]`（默认 `http://<server>:8765`）
+- **启动 WebUI（工作台）**：`python scripts/webui/backend/server.py --open`（服务器建议 `--host 0.0.0.0 --port 8766`）
 - **环境体检**：`python scripts/ops/check/doctor.py`
 - **GPU 自检**：`python scripts/ops/check/gpu_guard.py`
 - **原始数据集体检**：`python scripts/dataset/download/check_raw_datasets.py`

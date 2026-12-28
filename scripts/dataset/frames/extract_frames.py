@@ -262,14 +262,14 @@ def main() -> int:
 
     print("\n[next] 1) teacher inference (in the lingbot-map2 conda env):")
     print(
-        f"       cd ~/Program/lingbot-map-v2 && python infer.py "
+        f"       cd ~/Program/lingbot/lingbot-map-v2 && python infer.py "
         f"--checkpoint checkpoints/base-streaming/model_weights.pt "
         f"--config checkpoints/base-streaming/config.json "
         f"--images {out_dir.resolve()} --output outputs/{seq}"
     )
     print("[next] 2) convert to a training shard (in the mono-vo venv):")
     print(
-        f"       python scripts/dataset/convert/convert_v2_npz.py --npz ~/Program/lingbot-map-v2/outputs/{seq} "
+        f"       python scripts/dataset/convert/convert_v2_npz.py --npz ~/Program/lingbot/lingbot-map-v2/outputs/{seq} "
         f"--images {out_dir.resolve()} --out data/processed/{seq}.npz"
     )
     return 0
