@@ -22,6 +22,15 @@
 > ```
 > 以下保留完整命令行版本。详细解释看 [datasets/README.md](../datasets/README.md)。
 
+**本地同步源码并重启远端服务（PowerShell）：**
+```powershell
+# 打包 + 上传 + 解压覆盖（会自动排除 data/outputs/logs/weights/.venv）
+.\scripts\ops\deploy\deploy_source.ps1
+# 然后重启服务
+ssh miji001@192.168.1.101 "cd /home/miji001/Program/lingbot_mono_vo && ./scripts/ops/deploy/start_relvo_server.sh restart"
+```
+
+
 ## 0. 环境
 
 ```bash

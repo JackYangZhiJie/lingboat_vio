@@ -1214,6 +1214,16 @@ class RelVOEngine:
             "plot_url": artifacts.get("plot"),
         }
 
+    def delete_output(self, run_id: str) -> Dict[str, Any]:
+        if not SAFE_NAME_RE.match(run_id):
+            raise ValueError(f"Invalid run_id: {run_id!r}")
+        out_root = self.outputs_root.resolve()
+        d = (out_root / run_id).resolve()
+        if d.parent != out_root or not d.is_dir() or d.is_symlink():
+            raise FileNotFoundError(f"Run not found: {run_id}")
+        shutil.rmtree(d)
+        return {"status": "deleted", "run_id": run_id}
+
     def list_outputs(self, limit: int = 50) -> List[Dict[str, Any]]:
         if not self.outputs_root.is_dir():
             return []
@@ -1285,17 +1295,19 @@ INDEX_HTML = r"""<!DOCTYPE html>
   .stat .v { font-size: 15px; font-weight: 600; margin-top: 2px; }
   #plot { width: 100%; max-height: 460px; object-fit: contain; border-radius: 8px; background: #0f172a; border: 1px solid var(--border); display: none; cursor: zoom-in; }
   @media (min-width: 861px) {
-    .grid-main { align-items: stretch; }
-    .preview-card { display: flex; flex-direction: column; min-height: 0; }
+    .grid-main, .grid-bottom { align-items: stretch; }
+    .preview-card, .runs-card { display: flex; flex-direction: column; min-height: 0; }
     .preview-stage { position: relative; flex: 1 1 auto; min-height: 220px; margin-top: 8px; }
     .preview-stage #plot { position: absolute; inset: 0; width: 100%; height: 100%; max-height: none; object-fit: contain; }
+    .runs-stage { position: relative; flex: 1 1 auto; min-height: 180px; }
+    .runs-stage .table-scroll { position: absolute; inset: 0; max-height: none; height: 100%; }
   }
   .links { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
   .links a { font-size: 12px; color: #7dd3fc; text-decoration: none; border: 1px solid #0284c7; padding: 4px 10px; border-radius: 6px; }
   pre { background: #0f172a; border: 1px solid var(--border); border-radius: 8px; padding: 10px; overflow-x: auto; font-size: 12px; color: #cbd5e1; margin: 8px 0 0; }
   #status { margin-top: 10px; font-size: 13px; color: var(--muted); }
   .err { color: #fca5a5 !important; }
-  .table-scroll { max-height: 290px; overflow-y: auto; border: 1px solid var(--border); border-radius: 8px; }
+  .table-scroll { max-height: 240px; overflow-y: auto; border: 1px solid var(--border); border-radius: 8px; }
   table { width: 100%; border-collapse: collapse; font-size: 12px; }
   th, td { text-align: left; padding: 7px 8px; border-bottom: 1px solid var(--border); white-space: nowrap; }
   th { color: var(--muted); font-weight: 500; background: #0f172a; position: sticky; top: 0; z-index: 1; }
@@ -1303,6 +1315,7 @@ INDEX_HTML = r"""<!DOCTYPE html>
   tbody tr.run-row:hover { background: rgba(56, 189, 248, 0.10); }
   tbody tr.run-row.active { background: rgba(37, 99, 235, 0.24); }
   a.small, button.link-btn { color: #7dd3fc; text-decoration: none; background: none; border: 0; padding: 0; margin: 0 6px 0 0; font-size: 12px; font-weight: 500; cursor: pointer; }
+  button.link-btn.danger { color: #f87171; }
   button.link-btn:hover, a.small:hover { text-decoration: underline; }
   .modal-mask { position: fixed; inset: 0; background: rgba(2, 6, 23, 0.82); display: none; align-items: center; justify-content: center; z-index: 999; padding: 20px; }
   .modal-mask.open { display: flex; }
@@ -1394,14 +1407,16 @@ INDEX_HTML = r"""<!DOCTYPE html>
     </div>
   </div>
 
-  <div class="grid" style="margin-top:16px;">
-    <div class="card">
+  <div class="grid grid-bottom" style="margin-top:16px;">
+    <div class="card runs-card">
       <h2>3. 最近推理记录</h2>
-      <div class="table-scroll">
-        <table>
-          <thead><tr><th>Run ID</th><th>视频</th><th>帧数</th><th>里程(m)</th><th>FPS</th><th>操作</th></tr></thead>
-          <tbody id="runs-body"></tbody>
-        </table>
+      <div class="runs-stage">
+        <div class="table-scroll">
+          <table>
+            <thead><tr><th>Run ID</th><th>视频</th><th>帧数</th><th>里程(m)</th><th>FPS</th><th>操作</th></tr></thead>
+            <tbody id="runs-body"></tbody>
+          </table>
+        </div>
       </div>
     </div>
     <div class="card">
@@ -1516,6 +1531,31 @@ async function selectRun(runId) {
   }
 }
 
+async function deleteRun(runId) {
+  const shortId = formatRunId(runId);
+  if (!confirm(`确认删除记录 ${shortId} 及其所有生成文件吗？此操作不可恢复。`)) return;
+  const st = document.getElementById('status');
+  try {
+    const r = await fetch(`/api/outputs/${encodeURIComponent(runId)}`, { method: 'DELETE' });
+    const data = await r.json();
+    if (!r.ok) throw new Error(data.error || r.statusText);
+    if (currentRunId === runId) {
+      currentRunId = null;
+      document.getElementById('res-summary').textContent = '上传视频后这里显示轨迹图、米制里程长度与下载链接。';
+      const img = document.getElementById('plot');
+      img.removeAttribute('src');
+      img.style.display = 'none';
+      document.getElementById('res-links').innerHTML = '';
+    }
+    st.className = '';
+    st.textContent = `已删除记录 ${shortId} 及其所有文件。`;
+    await refreshRuns();
+  } catch (err) {
+    st.className = 'err';
+    st.textContent = '删除失败: ' + err.message;
+  }
+}
+
 function openImgModal(url, title) {
   const mask = document.getElementById('img-modal');
   document.getElementById('modal-title').textContent = title || '轨迹预览';
@@ -1578,8 +1618,6 @@ async function refreshRuns() {
     tb.innerHTML = (d.runs || []).map(x => {
       const shortId = formatRunId(x.run_id);
       const safeId = String(x.run_id).replace(/'/g, '');
-      const safeUrl = (x.plot_url || '').replace(/'/g, '');
-      const safeTitle = `${shortId} (${x.source_video || '-'})`.replace(/'/g, '');
       const activeCls = x.run_id === currentRunId ? ' active' : '';
       return `
       <tr class="run-row${activeCls}" data-run-id="${safeId}" onclick="selectRun('${safeId}')" title="点击在上方「2. 推理结果预览」中查看">
@@ -1588,8 +1626,7 @@ async function refreshRuns() {
         <td>${x.num_frames ?? '-'}</td>
         <td>${x.path_length_m != null ? Number(x.path_length_m).toFixed(2) : '-'}</td>
         <td>${x.throughput_fps != null ? Number(x.throughput_fps).toFixed(1) : '-'}</td>
-        <td>${x.plot_url ? `<button type="button" class="link-btn" onclick="event.stopPropagation();openImgModal('${safeUrl}','${safeTitle}')">PNG</button>` : ''}
-            <a class="small" href="/api/outputs/${x.run_id}/trajectory.tum" onclick="event.stopPropagation()">TUM</a></td>
+        <td><button type="button" class="link-btn danger" onclick="event.stopPropagation();deleteRun('${safeId}')">删除</button></td>
       </tr>`;
     }).join('') || '<tr><td colspan="6" style="color:#94a3b8;">暂无记录</td></tr>';
   } catch (e) {}
@@ -2074,6 +2111,23 @@ def make_handler(engine: RelVOEngine):
                 self._json(404, {"error": f"Not found: {path}"})
             except Exception as exc:
                 self._json(400, {"error": f"{type(exc).__name__}: {exc}"})
+
+        def do_DELETE(self) -> None:
+            parsed = urlparse(self.path)
+            path = unquote(parsed.path)
+            if path.startswith("/api/outputs/"):
+                parts = [p for p in path[len("/api/outputs/") :].split("/") if p]
+                if len(parts) == 1:
+                    try:
+                        self._json(200, engine.delete_output(parts[0]))
+                    except ValueError as exc:
+                        self._json(400, {"error": str(exc)})
+                    except FileNotFoundError as exc:
+                        self._json(404, {"error": str(exc)})
+                    return
+                self._json(400, {"error": "Invalid run_id"})
+                return
+            self._json(404, {"error": f"Not found: {path}"})
 
     return Handler
 
