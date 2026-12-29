@@ -63,7 +63,12 @@ from lingbot_mono_vo.runtime.trajectory import (
 from train_distill import build_model_from_yaml, load_yaml
 
 DEFAULT_TEACHER_REPO = REPO_ROOT.parent / "lingbot" / "lingbot-map-v2"
-TEACHER_MAX_SEGMENT_FRAMES = 1024
+# 0 = run teacher in one whole stream (recommended). LingBot-Map 2.0's default
+# Uniform320 policy keeps <= ~328 persistent keyframes regardless of video length,
+# well below the 1024 KV-cache capacity. Splitting into independent segments breaks
+# monocular scale/heading continuity and causes stitch_trajectories.py to clamp/bend
+# unscaled teacher poses (~0.005 m/frame vs metric MIN_BASELINE_M=0.05 / MAX_SCALE=2.0).
+TEACHER_MAX_SEGMENT_FRAMES = 0
 TEACHER_OVERLAP_FRAMES = 60
 
 MAX_JSON_BODY = 32 * 1024 * 1024  # 32 MB for single-frame base64 payloads
@@ -252,7 +257,7 @@ def render_trajectory_png(poses: np.ndarray, out_png: Path, title: str = "RelVO-
     total_len = path_length(poses)
 
     fig, ax = plt.subplots(1, 1, figsize=(7.0, 6.2), dpi=135)
-    ax.plot(x, z, color="#2563eb", linewidth=2.0, label=f"RelVO-E2E ({total_len:.2f} m)")
+    ax.plot(x, z, color="#2563eb", linewidth=2.0, label=f"RelVO-E2E ({len(poses)} frames, {total_len:.1f} m)")
     ax.scatter([x[0]], [z[0]], color="#16a34a", s=60, zorder=5, label="Start (0, 0)")
     ax.scatter([x[-1]], [z[-1]], color="#dc2626", marker="s", s=50, zorder=5, label="End")
     ax.set_xlabel("X [m] (camera right)")
@@ -281,12 +286,14 @@ def _umeyama_sim3(src: np.ndarray, dst: np.ndarray) -> Tuple[float, np.ndarray, 
     D_c = dst - mu_d
     cov = (D_c.T @ S_c) / max(1, len(src))
     U, sig, Vt = np.linalg.svd(cov)
+    d_sign = np.ones(3, dtype=np.float64)
     R = U @ Vt
     if np.linalg.det(R) < 0:
         U[:, -1] *= -1.0
+        d_sign[-1] = -1.0
         R = U @ Vt
     var_s = float((S_c**2).sum() / max(1, len(src)))
-    scale = float(sig.sum() / var_s) if var_s > 1e-12 else 1.0
+    scale = float((sig * d_sign).sum() / var_s) if var_s > 1e-12 else 1.0
     t = mu_d - scale * (R @ mu_s)
     return scale, R, t
 
@@ -327,8 +334,7 @@ def render_teacher_vs_model_png(
         err = np.linalg.norm(m_pts - t_pts, axis=1)
         ate_m = float(np.sqrt(np.mean(err**2)))
         scale_err_pct = float(100.0 * abs(m_len - t_raw_len) / max(t_raw_len, 1e-6))
-        t_label = f"teacher pseudo-GT ({t_raw_len:.2f} m)"
-        rmse_label = f"ATE(SE3): {ate_m:.2f} m"
+        t_label = f"teacher pseudo-GT ({len(t_aln)} frames, {t_raw_len:.1f} m)"
         t_plot_mode = "metric"
     else:
         align_mode = "sim3"
@@ -339,23 +345,25 @@ def render_teacher_vs_model_png(
         err = np.linalg.norm(m_pts - t_pts_sim3, axis=1)
         ate_m = float(np.sqrt(np.mean(err**2)))
         scale_err_pct = float(100.0 * ate_m / max(m_len, 1e-6))
+        t_scaled_len = t_raw_len * s_factor
         # Display: keep BOTH starting at (0,0) facing +Z (scale-only, no confusing global rotation)
         t_pts = s_factor * t_pts_raw
-        t_label = f"teacher (scaled x{s_factor:.2f}, raw {t_raw_len:.2f})"
-        rmse_label = f"Sim(3) RMSE: {ate_m:.2f} m ({scale_err_pct:.1f}%)"
+        # LingBot-Map 2.0 outputs scene_scale="arbitrary"; plot uses Sim(3)-scaled length
+        t_label = f"teacher ({len(t_aln)} frames, {t_scaled_len:.1f} m)"
         t_plot_mode = "scale-only at frame 0"
 
     rpe_rot = _rpe_rot_deg(m_aln, t_aln)
 
     fig, ax = plt.subplots(1, 1, figsize=(7.4, 6.4), dpi=135)
-    ax.plot(m_pts[:, 0], m_pts[:, 2], color="#2563eb", linestyle="-", linewidth=2.0, label=f"model RelVO-E2E ({m_len:.2f} m)")
+    ax.plot(m_pts[:, 0], m_pts[:, 2], color="#2563eb", linestyle="-", linewidth=2.0, label=f"model RelVO-E2E ({len(m_aln)} frames, {m_len:.1f} m)")
     ax.plot(t_pts[:, 0], t_pts[:, 2], color="#f59e0b", linestyle="--", linewidth=2.0, label=t_label)
-    ax.scatter([0.0], [0.0], color="#16a34a", s=65, zorder=6, label="Start (0, 0)")
-    ax.scatter([m_pts[-1, 0]], [m_pts[-1, 2]], color="#2563eb", marker="s", s=52, zorder=5, label="Model End")
-    ax.scatter([t_pts[-1, 0]], [t_pts[-1, 2]], color="#f59e0b", marker="s", s=52, zorder=5, label="Teacher End")
+    # Show start/end markers on the trajectories without cluttering the legend
+    ax.scatter([0.0], [0.0], color="#16a34a", s=65, zorder=6)
+    ax.scatter([m_pts[-1, 0]], [m_pts[-1, 2]], color="#2563eb", marker="s", s=52, zorder=5)
+    ax.scatter([t_pts[-1, 0]], [t_pts[-1, 2]], color="#f59e0b", marker="s", s=52, zorder=5)
     ax.set_xlabel("X [m] (camera right)")
     ax.set_ylabel("Z [m] (camera forward)")
-    ax.set_title(f"{title} — Top View X-Z ({t_plot_mode})\n{rmse_label} | RPE_rot: {rpe_rot:.3f}°")
+    ax.set_title(f"{title} — Top View X-Z ({t_plot_mode})")
     ax.grid(True, linestyle="--", alpha=0.4)
     ax.set_aspect("equal", adjustable="datalim")
     ax.legend(loc="best", fontsize=8.5)
@@ -370,6 +378,7 @@ def render_teacher_vs_model_png(
         "frames": n,
         "model_length_m": round(m_len, 4),
         "teacher_raw_length": round(t_raw_len, 4),
+        "teacher_scaled_length_m": round(t_raw_len * s_factor, 4),
         "scale_calibrated": bool(scale_calibrated),
         "sim3_scale_teacher_to_model": round(s_factor, 4),
         "rmse_m": round(ate_m, 4),
@@ -387,8 +396,15 @@ def run_teacher_pipeline(
     work_dir: Path,
     fps: float,
     known_distance: Optional[float] = None,
+    max_segment_frames: int = TEACHER_MAX_SEGMENT_FRAMES,
 ) -> Tuple[np.ndarray, Dict[str, Any]]:
-    """Run LingBot-Map 2.0 teacher using the repo's official scripts (auto-splits > 1024 frames)."""
+    """Run LingBot-Map 2.0 teacher using the repo's official scripts.
+
+    Defaults to a single whole stream (``max_segment_frames=0``) so the official
+    Uniform320 keyframe policy maintains one globally consistent scale and frame
+    across the full video (matching ``prepare_all.py`` and ``auto_odometry.py --whole``).
+    Only splits when ``max_segment_frames > 0`` is explicitly requested.
+    """
     run_teacher_py = REPO_ROOT / "scripts" / "dataset" / "teacher" / "run_teacher.py"
     convert_py = REPO_ROOT / "scripts" / "dataset" / "convert" / "convert_v2_npz.py"
     split_py = REPO_ROOT / "scripts" / "dataset" / "frames" / "split_frames.py"
@@ -396,11 +412,11 @@ def run_teacher_pipeline(
 
     t_start = time.perf_counter()
     seg_dirs: List[Path] = []
-    if num_frames <= TEACHER_MAX_SEGMENT_FRAMES:
+    if max_segment_frames <= 0 or num_frames <= max_segment_frames:
         seg_dirs = [frames_dir]
     else:
         seg_root = work_dir / "segments"
-        per_part = TEACHER_MAX_SEGMENT_FRAMES - TEACHER_OVERLAP_FRAMES
+        per_part = max(1, max_segment_frames - TEACHER_OVERLAP_FRAMES)
         subprocess.run(
             [
                 teacher_python,
@@ -464,10 +480,22 @@ def run_teacher_pipeline(
         subprocess.run(conv_cmd, check=True, cwd=str(REPO_ROOT))
         shard_paths.append(shard_out)
 
+    teacher_policy = "Uniform320"
+    teacher_provenance: Dict[str, Any] = {}
+    stitch_warning: Optional[str] = None
     if len(shard_paths) == 1:
         with np.load(shard_paths[0], allow_pickle=False) as d:
             poses = np.array(d["pose_c2w_metric"], dtype=np.float32)
             scale_valid = bool(d["scale_valid"].item()) if "scale_valid" in d.files else False
+            if "teacher_meta_json" in d.files:
+                try:
+                    raw_meta = json.loads(str(d["teacher_meta_json"].item()))
+                    if isinstance(raw_meta, dict):
+                        teacher_provenance = raw_meta
+                        if raw_meta.get("keyframe_policy"):
+                            teacher_policy = str(raw_meta["keyframe_policy"])
+                except (ValueError, TypeError):
+                    pass
     else:
         stitch_dir = work_dir / "stitched"
         subprocess.run(
@@ -489,6 +517,23 @@ def run_teacher_pipeline(
             check=True,
             cwd=str(REPO_ROOT),
         )
+        stitch_report_path = stitch_dir / "stitch_report.json"
+        if stitch_report_path.is_file():
+            try:
+                srep = json.loads(stitch_report_path.read_text(encoding="utf-8"))
+                bad_joints = [
+                    j for j in srep.get("joints", [])
+                    if j.get("method") not in ("robust", "gt-anchor", "gt-scale+overlap")
+                    or abs(float(j.get("rot_applied_deg", 0.0))) > 2.0
+                ]
+                if bad_joints:
+                    stitch_warning = (
+                        f"{len(bad_joints)} seam(s) degraded during teacher stitching; "
+                        "rerun with --teacher-max-segment-frames 0 (single stream)"
+                    )
+                    print(f"[relvo-server][warn] {stitch_warning}", flush=True)
+            except (OSError, ValueError):
+                pass
         with np.load(stitch_dir / "teacher.npz", allow_pickle=False) as d:
             poses = np.array(d["pose_c2w_metric"], dtype=np.float32)
         scale_valid = False
@@ -498,13 +543,20 @@ def run_teacher_pipeline(
                 poses[:, :3, 3] *= float(known_distance) / cur_len
                 scale_valid = True
 
-    return poses, {
+    meta_out: Dict[str, Any] = {
         "teacher_segments": len(seg_dirs),
         "teacher_frames": int(len(poses)),
         "teacher_scale_valid": scale_valid,
         "teacher_wall_time_s": round(time.perf_counter() - t_start, 2),
-        "teacher_policy": "Uniform320",
+        "teacher_policy": teacher_policy,
     }
+    if teacher_provenance:
+        for k in ("keyframe_interval", "persistent_count"):
+            if k in teacher_provenance:
+                meta_out[f"teacher_{k}"] = teacher_provenance[k]
+    if stitch_warning:
+        meta_out["stitch_warning"] = stitch_warning
+    return poses, meta_out
 
 
 @dataclass
@@ -539,6 +591,7 @@ class RelVOEngine:
         use_bf16: bool = True,
         teacher_repo: Optional[Path] = None,
         teacher_python: Optional[str] = None,
+        teacher_max_segment_frames: int = TEACHER_MAX_SEGMENT_FRAMES,
     ) -> None:
         self.model_config_path = model_config
         self.train_config_path = train_config
@@ -548,6 +601,7 @@ class RelVOEngine:
         self.outputs_root.mkdir(parents=True, exist_ok=True)
         self.teacher_repo = (teacher_repo or DEFAULT_TEACHER_REPO).resolve()
         self.teacher_python = teacher_python or sys.executable
+        self.teacher_max_segment_frames = int(teacher_max_segment_frames)
         self.teacher_available = self._check_teacher_available()
         if self.teacher_available:
             print(f"[relvo-server] teacher ready: {self.teacher_repo} (py={self.teacher_python})")
@@ -1047,6 +1101,7 @@ class RelVOEngine:
                             work_dir=work_dir,
                             fps=effective_fps,
                             known_distance=known_distance,
+                            max_segment_frames=self.teacher_max_segment_frames,
                         )
                     t_ts = timestamps[: len(t_poses)]
                     np.savez_compressed(
@@ -1106,6 +1161,59 @@ class RelVOEngine:
             "end_xyz_m": np.round(poses[-1, :3, 3], 4).tolist(),
         }
 
+    @staticmethod
+    def _build_artifacts_map(run_id: str, files: List[str]) -> Dict[str, str]:
+        fset = set(files)
+        mapping = [
+            ("plot", "teacher_vs_model.png" if "teacher_vs_model.png" in fset else "trajectory.png"),
+            ("teacher_plot", "teacher_vs_model.png"),
+            ("model_plot", "model_odometry.png"),
+            ("tum", "trajectory.tum"),
+            ("teacher_tum", "teacher_trajectory.tum"),
+            ("teacher_npz", "teacher_trajectory.npz"),
+            ("teacher_json", "teacher_vs_model.json"),
+            ("base_tum", "trajectory_base.tum"),
+            ("csv", "trajectory.csv"),
+            ("npz", "trajectory.npz"),
+            ("json", "trajectory_summary.json"),
+        ]
+        out: Dict[str, str] = {}
+        for key, fname in mapping:
+            if fname in fset:
+                out[key] = f"/api/outputs/{run_id}/{fname}"
+        return out
+
+    def get_output_detail(self, run_id: str) -> Dict[str, Any]:
+        if not SAFE_NAME_RE.match(run_id):
+            raise ValueError(f"Invalid run_id: {run_id!r}")
+        out_root = self.outputs_root.resolve()
+        d = (out_root / run_id).resolve()
+        if out_root not in d.parents or not d.is_dir():
+            raise FileNotFoundError(f"Run not found: {run_id}")
+        summary: Dict[str, Any] = {}
+        summary_path = d / "trajectory_summary.json"
+        if summary_path.is_file():
+            try:
+                summary = json.loads(summary_path.read_text(encoding="utf-8"))
+            except Exception:
+                pass
+        if "teacher_compare" not in summary:
+            cmp_path = d / "teacher_vs_model.json"
+            if cmp_path.is_file():
+                try:
+                    summary["teacher_compare"] = json.loads(cmp_path.read_text(encoding="utf-8"))
+                except Exception:
+                    pass
+        files = sorted(f.name for f in d.iterdir() if f.is_file() and f.suffix in ALLOWED_ARTIFACT_EXTS)
+        artifacts = self._build_artifacts_map(run_id, files)
+        return {
+            **summary,
+            "run_id": run_id,
+            "files": files,
+            "artifacts": artifacts,
+            "plot_url": artifacts.get("plot"),
+        }
+
     def list_outputs(self, limit: int = 50) -> List[Dict[str, Any]]:
         if not self.outputs_root.is_dir():
             return []
@@ -1124,6 +1232,7 @@ class RelVOEngine:
                 except Exception:
                     pass
             files = sorted(f.name for f in d.iterdir() if f.is_file() and f.suffix in ALLOWED_ARTIFACT_EXTS)
+            artifacts = self._build_artifacts_map(d.name, files)
             rows.append(
                 {
                     "run_id": d.name,
@@ -1133,11 +1242,7 @@ class RelVOEngine:
                     "source_video": summary.get("source_video"),
                     "profile": summary.get("profile"),
                     "files": files,
-                    "plot_url": (
-                        f"/api/outputs/{d.name}/teacher_vs_model.png"
-                        if "teacher_vs_model.png" in files
-                        else (f"/api/outputs/{d.name}/trajectory.png" if "trajectory.png" in files else None)
-                    ),
+                    "plot_url": artifacts.get("plot"),
                 }
             )
         return rows
@@ -1178,7 +1283,13 @@ INDEX_HTML = r"""<!DOCTYPE html>
   .stat { background: #0f172a; border: 1px solid var(--border); border-radius: 8px; padding: 8px 10px; }
   .stat .k { font-size: 11px; color: var(--muted); }
   .stat .v { font-size: 15px; font-weight: 600; margin-top: 2px; }
-  #plot { width: 100%; border-radius: 8px; background: #0f172a; border: 1px solid var(--border); display: none; cursor: zoom-in; }
+  #plot { width: 100%; max-height: 460px; object-fit: contain; border-radius: 8px; background: #0f172a; border: 1px solid var(--border); display: none; cursor: zoom-in; }
+  @media (min-width: 861px) {
+    .grid-main { align-items: stretch; }
+    .preview-card { display: flex; flex-direction: column; min-height: 0; }
+    .preview-stage { position: relative; flex: 1 1 auto; min-height: 220px; margin-top: 8px; }
+    .preview-stage #plot { position: absolute; inset: 0; width: 100%; height: 100%; max-height: none; object-fit: contain; }
+  }
   .links { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
   .links a { font-size: 12px; color: #7dd3fc; text-decoration: none; border: 1px solid #0284c7; padding: 4px 10px; border-radius: 6px; }
   pre { background: #0f172a; border: 1px solid var(--border); border-radius: 8px; padding: 10px; overflow-x: auto; font-size: 12px; color: #cbd5e1; margin: 8px 0 0; }
@@ -1188,6 +1299,9 @@ INDEX_HTML = r"""<!DOCTYPE html>
   table { width: 100%; border-collapse: collapse; font-size: 12px; }
   th, td { text-align: left; padding: 7px 8px; border-bottom: 1px solid var(--border); white-space: nowrap; }
   th { color: var(--muted); font-weight: 500; background: #0f172a; position: sticky; top: 0; z-index: 1; }
+  tbody tr.run-row { cursor: pointer; transition: background 0.12s; }
+  tbody tr.run-row:hover { background: rgba(56, 189, 248, 0.10); }
+  tbody tr.run-row.active { background: rgba(37, 99, 235, 0.24); }
   a.small, button.link-btn { color: #7dd3fc; text-decoration: none; background: none; border: 0; padding: 0; margin: 0 6px 0 0; font-size: 12px; font-weight: 500; cursor: pointer; }
   button.link-btn:hover, a.small:hover { text-decoration: underline; }
   .modal-mask { position: fixed; inset: 0; background: rgba(2, 6, 23, 0.82); display: none; align-items: center; justify-content: center; z-index: 999; padding: 20px; }
@@ -1219,7 +1333,7 @@ INDEX_HTML = r"""<!DOCTYPE html>
     <div class="stat"><div class="k">平均帧耗时 / FPS</div><div class="v" id="st-lat">-</div></div>
   </div>
 
-  <div class="grid">
+  <div class="grid grid-main">
     <div class="card">
       <h2>1. 视频一键推理</h2>
       <form id="video-form">
@@ -1271,10 +1385,10 @@ INDEX_HTML = r"""<!DOCTYPE html>
       <div id="status"></div>
     </div>
 
-    <div class="card">
+    <div class="card preview-card">
       <h2>2. 推理结果预览</h2>
       <div id="res-summary" style="font-size:13px;color:#94a3b8;">上传视频后这里显示轨迹图、米制里程长度与下载链接。</div>
-      <img id="plot" alt="trajectory plot" title="点击放大查看">
+      <div class="preview-stage"><img id="plot" alt="trajectory plot" title="点击放大查看"></div>
       <div style="font-size:11px;color:#94a3b8;margin-top:6px;">Top View X-Z：水平俯视轨迹（从上往下看，X 向右、Z 向前；蓝实线=模型，橙虚线=教师，绿圆点=起点，方块=终点）。</div>
       <div class="links" id="res-links"></div>
     </div>
@@ -1326,6 +1440,81 @@ curl -X POST http://192.168.1.101:8765/api/infer/video \
 
 <script>
 let serverCalib = null;
+let currentRunId = null;
+
+const ARTIFACT_LABELS = {
+  plot: '主图 PNG',
+  teacher_plot: '教师vs模型 PNG',
+  model_plot: '纯模型 PNG',
+  tum: 'model TUM',
+  teacher_tum: 'teacher TUM',
+  teacher_npz: 'teacher NPZ',
+  teacher_json: '对比指标 JSON',
+  base_tum: 'base_link TUM',
+  csv: 'CSV',
+  npz: 'NPZ',
+  json: 'Summary JSON',
+};
+
+function renderPreview(data) {
+  currentRunId = data.run_id || null;
+  const intrStr = Array.isArray(data.intrinsics_used)
+    ? `fx=${data.intrinsics_used[0]}, fy=${data.intrinsics_used[1]}, cx=${data.intrinsics_used[2]}, cy=${data.intrinsics_used[3]}`
+    : '';
+  let teacherHtml = '';
+  if (data.teacher_compare) {
+    const tc = data.teacher_compare;
+    const scaledLen = tc.teacher_scaled_length_m != null
+      ? Number(tc.teacher_scaled_length_m).toFixed(1)
+      : (tc.teacher_raw_length * tc.sim3_scale_teacher_to_model).toFixed(1);
+    const modeText = tc.scale_calibrated
+      ? `SE(3) ATE=${tc.rmse_m}m, scale_err=${tc.scale_error_pct}%`
+      : `教师未定标(无尺度 raw=${tc.teacher_raw_length})，Sim(3) 对齐 ×${tc.sim3_scale_teacher_to_model} (≈${scaledLen}m), RMSE=${tc.rmse_m}m (${tc.rmse_pct_of_model_len}%)`;
+    teacherHtml = `<br><span style="font-size:12px;color:#fcd34d;">教师对比 (${tc.teacher_segments}段, ${tc.teacher_wall_time_s}s): ${modeText} | RPE_rot=${tc.rpe_rot_deg}°</span>`;
+  } else if (data.teacher_error) {
+    teacherHtml = `<br><span style="font-size:12px;color:#fca5a5;">教师推理未完成（已保留模型结果）: ${data.teacher_error}</span>`;
+  }
+  const metaParts = [
+    `Run: <b>${formatRunId(data.run_id)}</b>`,
+    data.source_video ? `视频: <b>${data.source_video}</b>` : '',
+    data.num_frames != null ? `${data.num_frames} 帧` : '',
+    data.path_length_m != null ? `模型里程 <b>${data.path_length_m} m</b>` : '',
+    data.throughput_fps != null ? `<b>${data.throughput_fps} fps</b>` : '',
+  ].filter(Boolean).join(' · ');
+  const intrLine = data.intrinsics_source
+    ? `<br><span style="font-size:12px;color:#94a3b8;">内参来源: ${data.intrinsics_source}${intrStr ? ` (${intrStr})` : ''}</span>`
+    : '';
+  document.getElementById('res-summary').innerHTML = `${metaParts}${intrLine}${teacherHtml}`;
+
+  const artifacts = data.artifacts || {};
+  const img = document.getElementById('plot');
+  const plotUrl = artifacts.plot || data.plot_url;
+  if (plotUrl) {
+    img.src = plotUrl + (plotUrl.includes('?') ? '&' : '?') + 't=' + Date.now();
+    img.style.display = 'block';
+  } else {
+    img.removeAttribute('src');
+    img.style.display = 'none';
+  }
+  document.getElementById('res-links').innerHTML = Object.entries(artifacts)
+    .map(([k, u]) => `<a href="${u}" target="_blank">${ARTIFACT_LABELS[k] || k}</a>`).join('');
+  document.querySelectorAll('#runs-body tr.run-row').forEach(tr => {
+    tr.classList.toggle('active', tr.dataset.runId === currentRunId);
+  });
+}
+
+async function selectRun(runId) {
+  try {
+    const r = await fetch(`/api/outputs/${encodeURIComponent(runId)}`);
+    const data = await r.json();
+    if (!r.ok) throw new Error(data.error || r.statusText);
+    renderPreview(data);
+  } catch (err) {
+    const st = document.getElementById('status');
+    st.className = 'err';
+    st.textContent = '加载记录失败: ' + err.message;
+  }
+}
 
 function openImgModal(url, title) {
   const mask = document.getElementById('img-modal');
@@ -1388,17 +1577,19 @@ async function refreshRuns() {
     const tb = document.getElementById('runs-body');
     tb.innerHTML = (d.runs || []).map(x => {
       const shortId = formatRunId(x.run_id);
+      const safeId = String(x.run_id).replace(/'/g, '');
       const safeUrl = (x.plot_url || '').replace(/'/g, '');
       const safeTitle = `${shortId} (${x.source_video || '-'})`.replace(/'/g, '');
+      const activeCls = x.run_id === currentRunId ? ' active' : '';
       return `
-      <tr>
+      <tr class="run-row${activeCls}" data-run-id="${safeId}" onclick="selectRun('${safeId}')" title="点击在上方「2. 推理结果预览」中查看">
         <td title="${x.run_id}">${shortId}</td>
         <td>${x.source_video || '-'}</td>
         <td>${x.num_frames ?? '-'}</td>
         <td>${x.path_length_m != null ? Number(x.path_length_m).toFixed(2) : '-'}</td>
         <td>${x.throughput_fps != null ? Number(x.throughput_fps).toFixed(1) : '-'}</td>
-        <td>${x.plot_url ? `<button type="button" class="link-btn" onclick="openImgModal('${safeUrl}','${safeTitle}')">PNG</button>` : ''}
-            <a class="small" href="/api/outputs/${x.run_id}/trajectory.tum">TUM</a></td>
+        <td>${x.plot_url ? `<button type="button" class="link-btn" onclick="event.stopPropagation();openImgModal('${safeUrl}','${safeTitle}')">PNG</button>` : ''}
+            <a class="small" href="/api/outputs/${x.run_id}/trajectory.tum" onclick="event.stopPropagation()">TUM</a></td>
       </tr>`;
     }).join('') || '<tr><td colspan="6" style="color:#94a3b8;">暂无记录</td></tr>';
   } catch (e) {}
@@ -1599,38 +1790,8 @@ document.getElementById('video-form').addEventListener('submit', async (e) => {
     const r = await fetch('/api/infer/video', { method: 'POST', body: fd });
     const data = await r.json();
     if (!r.ok) throw new Error(data.error || r.statusText);
-    const intrStr = data.intrinsics_used ? `fx=${data.intrinsics_used[0]}, fy=${data.intrinsics_used[1]}, cx=${data.intrinsics_used[2]}, cy=${data.intrinsics_used[3]}` : '';
-    let teacherHtml = '';
-    if (data.teacher_compare) {
-      const tc = data.teacher_compare;
-      const modeText = tc.scale_calibrated
-        ? `SE(3) ATE=${tc.rmse_m}m, scale_err=${tc.scale_error_pct}%`
-        : `Sim(3) 形状对齐 (×${tc.sim3_scale_teacher_to_model}), RMSE=${tc.rmse_m}m (${tc.rmse_pct_of_model_len}%)`;
-      teacherHtml = `<br><span style="font-size:12px;color:#fcd34d;">教师对比 (${tc.teacher_segments}段, ${tc.teacher_wall_time_s}s): ${modeText} | RPE_rot=${tc.rpe_rot_deg}°</span>`;
-    } else if (data.teacher_error) {
-      teacherHtml = `<br><span style="font-size:12px;color:#fca5a5;">教师推理未完成（已保留模型结果）: ${data.teacher_error}</span>`;
-    }
     st.textContent = `完成！${data.num_frames} 帧，模型耗时 ${data.wall_time_s}s (${data.throughput_fps} fps)，累计里程 ${data.path_length_m} m` + (data.teacher_compare ? ` | 教师耗时 ${data.teacher_compare.teacher_wall_time_s}s` : '');
-    document.getElementById('res-summary').innerHTML =
-      `Run: <b>${data.run_id}</b> · ${data.num_frames} 帧 · 模型里程 <b>${data.path_length_m} m</b> · <b>${data.throughput_fps} fps</b><br><span style="font-size:12px;color:#94a3b8;">内参来源: ${data.intrinsics_source} (${intrStr})</span>${teacherHtml}`;
-    const img = document.getElementById('plot');
-    img.src = data.artifacts.plot + '?t=' + Date.now();
-    img.style.display = 'block';
-    const labels = {
-      plot: '主图 PNG',
-      teacher_plot: '教师vs模型 PNG',
-      model_plot: '纯模型 PNG',
-      tum: 'model TUM',
-      teacher_tum: 'teacher TUM',
-      teacher_npz: 'teacher NPZ',
-      teacher_json: '对比指标 JSON',
-      base_tum: 'base_link TUM',
-      csv: 'CSV',
-      npz: 'NPZ',
-      json: 'Summary JSON',
-    };
-    document.getElementById('res-links').innerHTML = Object.entries(data.artifacts)
-      .map(([k, u]) => `<a href="${u}" target="_blank">${labels[k] || k}</a>`).join('');
+    renderPreview(data);
     refreshHealth();
     refreshRuns();
   } catch (err) {
@@ -1729,6 +1890,14 @@ def make_handler(engine: RelVOEngine):
                 return
             if path.startswith("/api/outputs/"):
                 parts = [p for p in path[len("/api/outputs/") :].split("/") if p]
+                if len(parts) == 1:
+                    try:
+                        self._json(200, engine.get_output_detail(parts[0]))
+                    except ValueError as exc:
+                        self._json(400, {"error": str(exc)})
+                    except FileNotFoundError as exc:
+                        self._json(404, {"error": str(exc)})
+                    return
                 if len(parts) != 2 or not all(SAFE_NAME_RE.match(p) for p in parts):
                     self._json(400, {"error": "Invalid artifact path"})
                     return
@@ -1920,6 +2089,12 @@ def parse_args() -> argparse.Namespace:
     p.add_argument("--outputs-root", type=Path, default=REPO_ROOT / "outputs" / "odom")
     p.add_argument("--teacher-repo", type=Path, default=DEFAULT_TEACHER_REPO)
     p.add_argument("--teacher-python", default=None)
+    p.add_argument(
+        "--teacher-max-segment-frames",
+        type=int,
+        default=TEACHER_MAX_SEGMENT_FRAMES,
+        help="0 = single whole stream under Uniform320 (recommended); >0 = split & stitch fallback",
+    )
     p.add_argument("--device", default="auto")
     p.add_argument("--no-bf16", action="store_true")
     return p.parse_args()
@@ -1937,6 +2112,7 @@ def main() -> int:
         use_bf16=not args.no_bf16,
         teacher_repo=args.teacher_repo,
         teacher_python=args.teacher_python,
+        teacher_max_segment_frames=args.teacher_max_segment_frames,
     )
     server = ThreadingHTTPServer((args.host, args.port), make_handler(engine))
     print(f"[relvo-server] listening on http://{args.host}:{args.port}", flush=True)
